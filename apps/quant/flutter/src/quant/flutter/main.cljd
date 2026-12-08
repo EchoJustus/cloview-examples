@@ -1,0 +1,65 @@
+(ns quant.flutter.main
+  "Quant Desk on Flutter (ClojureDart), talking to `backend/java/QuantBackend.java`.
+  Run: `bb run:quant:flutter` (or `bb quant:flutter` for widget + backend tests)."
+  (:require ["dart:io" :as io]
+            ["package:flutter/material.dart" :as m]
+            [clojure.string :as str]
+            [cloview.bridge :as bridge]
+            [cloview.bridge.manifest :as manifest]
+            [cloview.core.store :as st]
+            [cloview.flutter.app :as flutter]
+            [cloview.flutter.effects :as effects]
+            [quant.core :as core]))
+
+(defn- parent-dir [d]
+  (when (and d (not (str/blank? (str d))))
+    (let [cur (.-path (.-absolute (io/Directory (str d))))
+          p (.-path (.-parent (io/Directory cur)))]
+      (when (not= p cur) p))))
+
+(defn app-dir
+  "Resolve `apps/quant` (the folder holding `backend/backend-manifest.json`) from
+  `CLOVIEW_APP_DIR`, `cwd` (`target/flutter-quant` -> `../../apps/quant`) or the runner
+  executable's ancestors."
+  []
+  (let [has-backend? (fn [d]
+                       (and d (.existsSync (io/File (str d "/backend/backend-manifest.json")))))
+        candidate (fn [d]
+                    (cond
+                      (has-backend? d) d
+                      (and d (has-backend? (str d "/apps/quant"))) (str d "/apps/quant")
+                      :else nil))
+        ancestors-of (fn [start n]
+                       (take n (take-while some? (iterate parent-dir start))))
+        env (get io/Platform.environment "CLOVIEW_APP_DIR")
+        cwd (.-path (.-absolute io/Directory.current))
+        exe-dir (.-path (.-parent (.-absolute (io/File io/Platform.resolvedExecutable))))]
+    (str/replace
+     (str (cond
+            (and env (not (str/blank? env))) (.-path (.-absolute (io/Directory env)))
+            :else (or (some candidate (concat (ancestors-of cwd 6)
+                                              (ancestors-of exe-dir 10)))
+                      cwd)))
+     "\\" "/")))
+
+(defn main []
+  (m/WidgetsFlutterBinding.ensureInitialized)
+  (core/register!)
+  (effects/install! {:app-id "quant"})
+  (let [dir (app-dir)
+        home (or (get io/Platform.environment "LOCALAPPDATA")
+                 (get io/Platform.environment "HOME")
+                 (get io/Platform.environment "USERPROFILE")
+                 dir)]
+    (bridge/install! {:manifests [(manifest/parse (.readAsStringSync
+                                                   (io/File (str dir "/backend/backend-manifest.json"))))]
+                      :vars {:appDir dir
+                             :dataDir (str home "/.cloview-quant")
+                             :tempDir (.-path io/Directory.systemTemp)}
+                      :dispatch! (fn [ev] (st/dispatch! core/store ev))
+                      :on-status [:quant/backend-status]
+                      :on-log (fn [id {:keys [level message]}]
+                                (println (str "[" (name id) " " level "] " message)))
+                      :app-info {:name "quant-desk"}}))
+  (st/dispatch! core/store [:licensing/init])
+  (flutter/start! {:store core/store :view core/root :title "Quant Desk"}))

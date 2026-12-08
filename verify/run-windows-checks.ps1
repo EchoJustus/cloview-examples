@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
-  cloview-examples verification on Windows: the fitness app on JavaFX, WPF and Flutter,
-  and its acceptance benchmark.
+  cloview-examples verification on Windows: the fitness and quant apps on JavaFX, WPF and
+  Flutter, and the fitness acceptance benchmark.
 
 .DESCRIPTION
   Runs every check of the example apps that cannot run in Claude's Linux sandbox and
@@ -81,9 +81,9 @@ function Complete-Run {
   $Summary.finished = (Get-Date).ToString('o')
   $Summary.expected_files = @('00-summary.json', '01-env-check.json',
                               '02-jvm.log', '02-fitness-jvm-summary.json', '02-fitness-jvm-business-results.json',
-                              '02-fitness-jvm-smoke.json',
+                              '02-fitness-jvm-smoke.json', '02-quant-jvm-tests.json', '02-quant-jvm-smoke.json',
                               '03-clr.log', '03-fitness-clr-summary.json', '03-fitness-clr-business-results.json',
-                              '03-fitness-clr-wpf-smoke.json',
+                              '03-fitness-clr-wpf-smoke.json', '03-quant-clr-tests.json', '03-quant-clr-wpf-smoke.json',
                               '04-dart.log', '04-fitness-dart-summary.json', '04-fitness-dart-business-results.json',
                               '05-baseline-checks.log')
   $present = @(Get-ChildItem -LiteralPath $OutDir -File | Where-Object { $_.Name -ne '.gitkeep' } | ForEach-Object { $_.Name })
@@ -493,7 +493,7 @@ function Invoke-Clj([string]$Log, [string[]]$Arguments, [string]$WorkDir = $Repo
 # JSON quotes through flutter.bat, so cloview declares no bridges and adds packages here.
 # $FlutterVer: when it differs from the version that built the folder last time, the
 # ClojureDart build output is cleaned (`clj -M:cljd clean`) before compiling again.
-$DartPackages = @('http', 'shared_preferences', 'path_provider')
+$DartPackages = @('http', 'shared_preferences', 'path_provider', 'crypto', 'pointycastle')
 function Initialize-FlutterProject([string]$Log, [string]$ExampleRel, [string]$Dir, [string[]]$ExtraTestRels, [string]$FlutterVer) {
   $r = [ordered]@{}
   $example = Join-Path $RepoRoot $ExampleRel
@@ -712,8 +712,19 @@ if ($SkipJvm) {
     $jvm.smoke_exit = Invoke-Clj $log02 @('-M:smoke-fitness-javafx:cljfx-git', $json02)
     $jvm.cljfx_from_git = $true
   }
+  Write-Section $log02 'JVM: quant unit tests + real Java backend parity (clj -M:quant-test)'
+  $jvm.quant_tests_exit = Invoke-Clj $log02 @('-M:quant-test', '--out', 'verify/out/02-quant-jvm-tests.json')
+  Write-Section $log02 'JavaFX off-screen smoke of the quant app'
+  $qjson02 = 'verify/out/02-quant-jvm-smoke.json'
+  $jvm.quant_smoke_exit = Invoke-Clj $log02 @('-M:smoke-quant-javafx', $qjson02)
+  if ($jvm.quant_smoke_exit -ne 0 -and -not (Test-Path -LiteralPath (Join-Path $RepoRoot $qjson02))) {
+    Write-Section $log02 'Retry quant smoke with cljfx from GitHub (:cljfx-git alias)'
+    $jvm.quant_smoke_exit = Invoke-Clj $log02 @('-M:smoke-quant-javafx:cljfx-git', $qjson02)
+    $jvm.cljfx_from_git = $true
+  }
   $s2 = 'ok'
-  if ($jvm.tests_exit -ne 0 -or $jvm.static_check_exit -ne 0 -or $jvm.smoke_exit -ne 0) { $s2 = 'failed' }
+  if ($jvm.tests_exit -ne 0 -or $jvm.static_check_exit -ne 0 -or $jvm.smoke_exit -ne 0 -or
+      $jvm.quant_tests_exit -ne 0 -or $jvm.quant_smoke_exit -ne 0) { $s2 = 'failed' }
   $jvm.duration_s = [int]((Get-Date) - $start).TotalSeconds
   Set-Step '02-jvm' $s2 $jvm
 }
@@ -743,7 +754,8 @@ if ($SkipClr) {
   New-Item -ItemType Directory -Force -Path $stagedDir | Out-Null
   # keep in sync with clr-source-dirs in verify/bb/cloview/examples/tasks.clj
   $coreDirs = @('modules\core\src', 'modules\fx\src', 'modules\bridge\src', 'modules\licensing\src', 'modules\wpf\src', 'verify\src')
-  $appDirs = @('apps\fitness\shared\src', 'apps\fitness\shared\test', 'apps\fitness\wpf\src')
+  $appDirs = @('apps\fitness\shared\src', 'apps\fitness\shared\test', 'apps\fitness\wpf\src',
+               'apps\quant\shared\src', 'apps\quant\shared\test', 'apps\quant\wpf\src')
   $staged = 0
   foreach ($d in $coreDirs) {
     $n = Copy-SourceTree (Join-Path $CoreRoot $d) $stagedDir @('.clj', '.cljc', '.cljr')
@@ -787,14 +799,23 @@ if ($SkipClr) {
     Write-Section $log03 'CLR: off-screen WPF smoke of the fitness app (CloViewHost --ns fitness.wpf.main --headless-smoke)'
     $clr.smoke_exit = Invoke-Logged $log03 $HostExe @('--src', $stagedDir, '--ns', 'fitness.wpf.main', '--headless-smoke',
                                                       '--out', (Join-Path $OutDir '03-fitness-clr-wpf-smoke.json'))
+    Write-Section $log03 'CLR: quant unit tests + real Java backend parity (CloViewHost --ns quant.wpf.main --run-tests)'
+    $clr.quant_tests_exit = Invoke-Logged $log03 $HostExe @('--src', $stagedDir, '--ns', 'quant.wpf.main', '--run-tests',
+                                                            '--out', (Join-Path $OutDir '03-quant-clr-tests.json'))
+    Write-Section $log03 'CLR: off-screen WPF smoke of the quant app (CloViewHost --ns quant.wpf.main --headless-smoke)'
+    $clr.quant_smoke_exit = Invoke-Logged $log03 $HostExe @('--src', $stagedDir, '--ns', 'quant.wpf.main', '--headless-smoke',
+                                                            '--out', (Join-Path $OutDir '03-quant-clr-wpf-smoke.json'))
   } else {
     Add-Log $log03 ('CloViewHost was not built in this run (' + $HostExe + ') - skipping CLR runs')
     $clr.tests_exit = 'not-run'
     $clr.smoke_exit = 'not-run'
+    $clr.quant_tests_exit = 'not-run'
+    $clr.quant_smoke_exit = 'not-run'
   }
 
   $s3 = 'ok'
-  if (-not ($clr.build_exit -is [int]) -or $clr.build_exit -ne 0 -or $clr.tests_exit -ne 0 -or $clr.smoke_exit -ne 0) { $s3 = 'failed' }
+  if (-not ($clr.build_exit -is [int]) -or $clr.build_exit -ne 0 -or $clr.tests_exit -ne 0 -or $clr.smoke_exit -ne 0 -or
+      $clr.quant_tests_exit -ne 0 -or $clr.quant_smoke_exit -ne 0) { $s3 = 'failed' }
   $clr.duration_s = [int]((Get-Date) - $start).TotalSeconds
   Set-Step '03-clr' $s3 $clr
 }
@@ -864,8 +885,28 @@ if ($SkipFlutter) {
       $dart.tests_diag_exit = Invoke-Clj $log04 @('-M:test:cljd-diag', 'test') $fitnessDir
     }
 
+    $quantDir = Join-Path $RepoRoot 'target\flutter-quant'
+    Write-Section $log04 'Prepare target\flutter-quant (quant app + shared tests, absolute :local/root paths, Dart packages)'
+    $qprep = Initialize-FlutterProject $log04 'apps\quant\flutter' $quantDir @('apps\quant\shared\test') $dart.flutter_version
+    foreach ($k in $qprep.Keys) { $dart['quant_' + $k] = $qprep[$k] }
+
+    Write-Section $log04 'clj -M:cljd compile  (quant app: quant.flutter.main, quant.core, cloview.bridge, cloview.licensing)'
+    $dart.quant_compile_exit = Invoke-Clj $log04 @('-M:cljd', 'compile') $quantDir
+    if ($dart.quant_compile_exit -ne 0) { $dart.quant_diag_exit = Invoke-CljdDiagnostics $log04 $quantDir }
+
+    Write-Section $log04 'clj -M:test:cljd test  (quant widget test, shared tests, Dart->Java backend parity)'
+    $beforeQuantTests = Read-Log $log04
+    $dart.quant_tests_exit = Invoke-Clj $log04 @('-M:test:cljd', 'test') $quantDir
+    if (($dart.quant_tests_exit -ne 0) -and ((Get-LogTail $log04 $beforeQuantTests) -match 'Compilation error')) {
+      Write-Section $log04 'diagnostic re-run  clj -M:test:cljd-diag test  (quant compile error cause chain)'
+      $dart.quant_tests_diag_exit = Invoke-Clj $log04 @('-M:test:cljd-diag', 'test') $quantDir
+    }
+
     $s4 = 'ok'
-    if ($dart.init_exit -ne 0 -or $dart.pub_add_exit -ne 0 -or $dart.compile_exit -ne 0 -or $dart.tests_exit -ne 0) { $s4 = 'failed' }
+    if ($dart.init_exit -ne 0 -or $dart.pub_add_exit -ne 0 -or $dart.compile_exit -ne 0 -or $dart.tests_exit -ne 0 -or
+        $dart.quant_init_exit -ne 0 -or $dart.quant_pub_add_exit -ne 0 -or $dart.quant_compile_exit -ne 0 -or $dart.quant_tests_exit -ne 0) {
+      $s4 = 'failed'
+    }
     $dart.duration_s = [int]((Get-Date) - $start).TotalSeconds
     Set-Step '04-dart' $s4 $dart
   }

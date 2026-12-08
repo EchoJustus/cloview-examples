@@ -28,7 +28,8 @@
 
 (def app-clr-dirs
   "The apps' CLR sources (shared code, its tests, WPF entry points)."
-  ["apps/fitness/shared/src" "apps/fitness/shared/test" "apps/fitness/wpf/src"])
+  ["apps/fitness/shared/src" "apps/fitness/shared/test" "apps/fitness/wpf/src"
+   "apps/quant/shared/src" "apps/quant/shared/test" "apps/quant/wpf/src"])
 
 (def clr-source-dirs
   "Everything CloViewHost needs: cloview-core's module sources and verification helpers
@@ -63,7 +64,9 @@
   "Flutter projects of the apps (the shared tests are copied into test/: cljd test only
   discovers namespaces inside the project folder)."
   {"fitness" {:example "apps/fitness/flutter" :dir "target/flutter-fitness"
-              :extra-tests ["apps/fitness/shared/test"]}})
+              :extra-tests ["apps/fitness/shared/test"]}
+   "quant" {:example "apps/quant/flutter" :dir "target/flutter-quant"
+            :extra-tests ["apps/quant/shared/test"]}})
 
 (defn flutter-prepare! [app]
   (t/flutter-prepare! (or (get flutter-apps app)

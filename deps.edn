@@ -7,6 +7,9 @@
 ;;   clj -M:fitness                    ; fitness unit tests (reference + app) + the 37 DOM-001 oracles (JVM)
 ;;   clj -M:smoke-fitness-javafx [out] ; off-screen JavaFX smoke of the fitness app
 ;;   clj -M:run-fitness-javafx         ; the fitness app window (JavaFX)
+;;   clj -M:quant-test                 ; quant unit + Java backend parity tests (JVM)
+;;   clj -M:smoke-quant-javafx [out]   ; off-screen JavaFX smoke of the quant app
+;;   clj -M:run-quant-javafx           ; the quant app window (JavaFX + QuantBackend.java)
 ;;   clj -M:static-check               ; calls, arities, portability and ClojureDart coverage of apps/,
 ;;                                     ; checked against cloview-core by its own checker
 ;;   add :cljfx-git (e.g. -M:smoke-fitness-javafx:cljfx-git) if Clojars cannot serve cljfx 1.10.363
@@ -30,6 +33,22 @@
                        :extra-deps {cloview/javafx {:local/root "../cloview-core/modules/javafx"}
                                     fitness/shared {:local/root "apps/fitness/shared"}}
                        :main-opts ["-m" "fitness.javafx.main"]}
+
+  :quant-test {:extra-paths ["apps/quant/shared/test"]
+               :extra-deps {cloview/verify {:local/root "../cloview-core/verify"}
+                            quant/shared {:local/root "apps/quant/shared"}}
+               :main-opts ["-m" "cloview.verify.test-runner" "quant.core-test"]}
+
+  :smoke-quant-javafx {:extra-paths ["apps/quant/javafx/src"]
+                       :extra-deps {cloview/javafx {:local/root "../cloview-core/modules/javafx"}
+                                    cloview/verify {:local/root "../cloview-core/verify"}
+                                    quant/shared {:local/root "apps/quant/shared"}}
+                       :main-opts ["-m" "quant.javafx.smoke"]}
+
+  :run-quant-javafx {:extra-paths ["apps/quant/javafx/src"]
+                     :extra-deps {cloview/javafx {:local/root "../cloview-core/modules/javafx"}
+                                  quant/shared {:local/root "apps/quant/shared"}}
+                     :main-opts ["-m" "quant.javafx.main"]}
 
   ;; cloview-core's static check, run on apps/ (the core's files only feed its index)
   :static-check {:main-opts ["../cloview-core/verify/static_check.clj"

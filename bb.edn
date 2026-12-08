@@ -28,6 +28,18 @@
   {:doc "Fitness on JavaFX (interactive)"
    :task (clojure "-M:run-fitness-javafx")}
 
+  quant:test
+  {:doc "Quant Desk unit + real Java backend parity tests on the JVM -> verify/out/quant-jvm-tests.json"
+   :task (clojure "-M:quant-test" "--out" "verify/out/quant-jvm-tests.json")}
+
+  smoke:quant:javafx
+  {:doc "Off-screen JavaFX smoke of Quant Desk -> verify/out/quant-jvm-smoke.json"
+   :task (clojure "-M:smoke-quant-javafx" "verify/out/quant-jvm-smoke.json")}
+
+  run:quant:javafx
+  {:doc "Quant Desk on JavaFX (interactive + real QuantBackend.java)"
+   :task (clojure "-M:run-quant-javafx")}
+
   wpf:sync
   {:doc "Stage cloview-core's and the apps' .clj/.cljc/.cljr sources into target/clr-src"
    :task (x/wpf-sync!)}
@@ -54,6 +66,21 @@
    :depends [wpf:build]
    :task (apply x/wpf-run! "--ns" "fitness.wpf.main" *command-line-args*)}
 
+  quant:test:clr
+  {:doc "Quant Desk unit + real Java backend parity tests on ClojureCLR -> verify/out/quant-clr-tests.json"
+   :depends [wpf:build]
+   :task (x/wpf-run! "--ns" "quant.wpf.main" "--run-tests" "--out" "verify/out/quant-clr-tests.json")}
+
+  smoke:quant:wpf
+  {:doc "Off-screen WPF smoke of Quant Desk -> verify/out/quant-clr-wpf-smoke.json"
+   :depends [wpf:build]
+   :task (x/wpf-run! "--ns" "quant.wpf.main" "--headless-smoke" "--out" "verify/out/quant-clr-wpf-smoke.json")}
+
+  run:quant:wpf
+  {:doc "Quant Desk on WPF (interactive + real QuantBackend.java). Extra args go to CloViewHost"
+   :depends [wpf:build]
+   :task (apply x/wpf-run! "--ns" "quant.wpf.main" *command-line-args*)}
+
   flutter:check
   {:doc "Check that Flutter >= 3.35 is on PATH (ClojureDart 0.9.20261002 requirement)"
    :task (x/check-flutter!)}
@@ -69,6 +96,17 @@
   {:doc "Fitness on Flutter with hot reload; args go to flutter run (default: -d windows)"
    :task (do (x/flutter-prepare! "fitness")
              (apply clojure {:dir "target/flutter-fitness"} "-M:cljd" "flutter"
+                    (or (seq *command-line-args*) ["-d" "windows"])))}
+
+  quant:flutter
+  {:doc "Quant Desk on Flutter: prepare target/flutter-quant, run its widget test, shared tests and Java parity test"
+   :task (do (x/flutter-prepare! "quant")
+             (clojure {:dir "target/flutter-quant"} "-M:test:cljd" "test"))}
+
+  run:quant:flutter
+  {:doc "Quant Desk on Flutter with hot reload; args go to flutter run (default: -d windows)"
+   :task (do (x/flutter-prepare! "quant")
+             (apply clojure {:dir "target/flutter-quant"} "-M:cljd" "flutter"
                     (or (seq *command-line-args*) ["-d" "windows"])))}
 
   diag:flutter

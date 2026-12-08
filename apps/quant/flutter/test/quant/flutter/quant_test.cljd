@@ -1,0 +1,211 @@
+(ns quant.flutter.quant-test
+  "Quant Desk on Flutter:
+    1. Widget test driving compound projection, Monte Carlo streaming, 3-use metered trial,
+       unlock dialog open on the 4th press, offline ES256 key entry, and auto-resume.
+    2. Real `QuantBackend.java` child-process parity test over JSON-RPC stdio from Dart."
+  (:require ["dart:async" :as async]
+            ["dart:io" :as io]
+            ["package:flutter/material.dart" :as m]
+            ["package:flutter_test/flutter_test.dart" :as ft]
+            [cljd.test :refer [deftest is]]
+            [clojure.edn :as edn]
+            [clojure.string :as str]
+            [cloview.bridge :as bridge]
+            [cloview.bridge.loopback :as loopback]
+            [cloview.bridge.manifest :as manifest]
+            [cloview.bridge.process :as process]
+            [cloview.core.store :as st]
+            [cloview.flutter.app :as flutter]
+            [cloview.flutter.material :as mat]
+            [quant.core :as core]
+            [quant.flutter.main :as qmain]))
+
+(def ^:private loopback-manifest
+  {:manifest_version 1
+   :id "quant"
+   :name "Quant Flutter Loopback"
+   :protocol "cloview-bridge/1"
+   :command {:default ["unused"]}
+   :start "on-launch"})
+
+(defn- install-memory-storage! [disk]
+  (st/reg-fx :storage/put
+             (fn [v _]
+               (doseq [p (if (map? v) [v] v)]
+                 (swap! disk assoc (:key p) (edn/read-string (pr-str (:value p)))))))
+  (st/reg-fx :storage/get
+             (fn [{:keys [key on-loaded]} {:keys [dispatch!]}]
+               (dispatch! (conj on-loaded (get @disk key)))))
+  (st/reg-fx :storage/remove
+             (fn [{:keys [key on-removed]} {:keys [dispatch!]}]
+               (swap! disk dissoc key)
+               (when on-removed (dispatch! on-removed)))))
+
+(defn- by-test-id [id]
+  (ft/find.byKey (mat/value-key (str "test-id:" id))))
+
+(deftest quant-desk-widget-flow
+  :runner (ft/testWidgets [tester])
+  (let [^ft/WidgetTester tester tester
+        disk (atom {})
+        _ (core/register! {:machine-id "quant-flutter-widget-machine"})
+        _ (install-memory-storage! disk)
+        store (st/create-store {:db (assoc core/initial-db :batch-delay-ms 0)})
+        view (.-view tester)]
+    (bridge/install! {:manifests [loopback-manifest]
+                      :transport-fn (loopback/transport-fn (core/make-backend-contract)
+                                                           {:name "quant-flutter-smoke"})
+                      :dispatch! (fn [ev] (st/dispatch! store ev))
+                      :on-status [:quant/backend-status]})
+    (st/dispatch! store [:licensing/init])
+    (.-physicalSize! view (m/Size 1400.0 2400.0))
+    (.-devicePixelRatio! view 1.0)
+    (try
+      (await (.pumpWidget tester (flutter/app-widget {:store store :view core/root :title "Quant Desk"})))
+      (ft/expect (ft/find.text "Quant Desk") ft/findsOneWidget)
+      (ft/expect (ft/find.text "Backend: ready") ft/findsOneWidget)
+      (ft/expect (ft/find.text "Licence: Trial (3 free left)") ft/findsOneWidget)
+
+      ;; 1. Compound projection
+      (await (.tap tester (by-test-id "run-compound")))
+      (await (.pump tester))
+      (let [comp-text (core/format-cents (get-in (st/db store) [:compound :result :final_cents]))]
+        (ft/expect (ft/find.text comp-text) ft/findsOneWidget)
+
+        ;; 2. Monte Carlo 5-batch stream
+        (await (.tap tester (by-test-id "run-mc")))
+        (await (.pump tester))
+        (ft/expect (ft/find.text "500 / 500 paths (100%)") ft/findsOneWidget)
+        (ft/expect (by-test-id "mc-batch-5") ft/findsOneWidget)
+
+        ;; 3. Metered trial (3 free runs)
+        (await (.tap tester (by-test-id "run-stress")))
+        (await (.pump tester))
+        (ft/expect (ft/find.text "Licence: Trial (2 free left)") ft/findsOneWidget)
+
+        (await (.tap tester (by-test-id "run-stress")))
+        (await (.pump tester))
+        (ft/expect (ft/find.text "Licence: Trial (1 free left)") ft/findsOneWidget)
+
+        (await (.tap tester (by-test-id "run-stress")))
+        (await (.pump tester))
+        (ft/expect (ft/find.text "Licence: Trial (0 free left)") ft/findsOneWidget)
+
+        ;; Switch preset, then 4th press opens the unlock dialog
+        (await (.tap tester (by-test-id "preset-growth")))
+        (await (.pump tester))
+        (await (.tap tester (by-test-id "run-stress")))
+        (await (.pump tester))
+        (await (.pumpAndSettle tester))
+        (ft/expect (ft/find.text "You have used all free tries of this feature.") ft/findsOneWidget)
+
+        ;; 4. Enter ES256 demo key and unlock -> held stress report resumes automatically
+        (let [key-field (ft/find.descendant .of (by-test-id "license-key")
+                                            .matching (ft/find.byType m/TextField))]
+          (await (.enterText tester key-field core/sample-pro-key))
+          (await (.pump tester))
+          (await (.tap tester (by-test-id "license-activate")))
+          (await (.pump tester))
+          (await (.pumpAndSettle tester))
+          (ft/expect (ft/find.text "Licence: Pro (Demo Quant Desk)") ft/findsOneWidget)
+          (ft/expect (ft/find.text "You have used all free tries of this feature.") ft/findsNothing)
+          (let [growth-base (core/format-cents
+                             (:final_cents (first (get-in (st/db store) [:stress :result :scenarios]))))]
+            (ft/expect (not= comp-text growth-base) ft/isTrue)
+            (ft/expect (ft/find.text growth-base) ft/findsOneWidget))))
+      (finally
+        (bridge/stop! :quant)
+        (.resetPhysicalSize view)
+        (.resetDevicePixelRatio view)))))
+
+;; ---------------------------------------------------------------------------
+;; Real QuantBackend.java child-process test on Dart
+
+(defn- ^async/Completer box [] (async/Completer))
+
+(defn- put! [^async/Completer b v]
+  (when-not (.-isCompleted b) (.complete b v)))
+
+(defn- ^Future take-fut [^async/Completer b ms]
+  (.timeout (.-future b) (Duration .milliseconds (int ms)) .onTimeout (fn [] ::timeout)))
+
+(defn- java-on-path? []
+  (let [win? (= "windows" (process/platform))
+        raw (or (get io/Platform.environment "PATH")
+                (get io/Platform.environment "Path")
+                "")
+        sep (if win? #";" #":")
+        names (if win? ["java.exe"] ["java"])]
+    (boolean
+     (some (fn [dir]
+             (let [d (str/replace dir #"^\"|\"$" "")]
+               (when-not (str/blank? d)
+                 (some #(.existsSync (io/File (str d "/" %))) names))))
+           (str/split raw sep)))))
+
+(deftest java-backend-parity-on-dart
+  (let [dir (qmain/app-dir)
+        manifest-file (io/File (str dir "/backend/backend-manifest.json"))]
+    (if-not (and (.existsSync manifest-file) (java-on-path?))
+      (is true "QuantBackend.java or java not found: skipped")
+      (let [ready (box)
+            all-done (box)
+            stopped (box)
+            disk (atom {})
+            _ (core/register! {:machine-id "quant-dart-java-parity-machine"})
+            _ (install-memory-storage! disk)
+            check-done! (fn [db]
+                          (let [bs (get-in db [:backend :status])]
+                            (when (contains? #{:ready :crashed} bs)
+                              (put! ready bs))
+                            (when (= :stopped bs)
+                              (put! stopped true)))
+                          (when (and (some? (get-in db [:compound :result]))
+                                     (some? (get-in db [:mc :result]))
+                                     (some? (get-in db [:stress :result])))
+                            (put! all-done true)))
+            store (st/create-store {:db (assoc core/initial-db :batch-delay-ms 0)})
+            _ (add-watch (st/app-db store) :done (fn [_ _ _ db] (check-done! db)))
+            m (manifest/parse (.readAsStringSync manifest-file))]
+        (bridge/install! {:manifests [m]
+                          :vars {:appDir dir}
+                          :dispatch! (fn [ev] (st/dispatch! store ev))
+                          :on-status [:quant/backend-status]})
+        (st/dispatch! store [:licensing/init])
+        (is (= :ready (await (take-fut ready 20000))))
+        (st/dispatch! store [:quant/run-compound])
+        (st/dispatch! store [:quant/run-monte-carlo])
+        (st/dispatch! store [:pro/stress-report])
+        (is (= true (await (take-fut all-done 15000))))
+        (let [in (:inputs (st/db store))
+              c-params {:principal_cents (:principal-cents in)
+                        :monthly_cents (:monthly-cents in)
+                        :rate_bps (:rate-bps in)
+                        :years (:years in)}
+              mc-params {:principal_cents (:principal-cents in)
+                         :monthly_cents (:monthly-cents in)
+                         :mean_bps (:rate-bps in)
+                         :vol_bps (:vol-bps in)
+                         :years (:years in)
+                         :paths (:paths in)
+                         :batch_delay_ms 0
+                         :seed 42}
+              expected-comp (core/compute-compound c-params)
+              expected-stress (core/compute-stress-report c-params)
+              expected-batches (atom [])
+              expected-mc (core/run-monte-carlo-contract
+                           mc-params
+                           (constantly false)
+                           (fn [b done total sample]
+                             (swap! expected-batches conj {:batch b
+                                                           :done done
+                                                           :total total
+                                                           :sample_terminal_cents sample})))]
+          (is (= expected-comp (get-in (st/db store) [:compound :result])))
+          (is (= expected-mc (get-in (st/db store) [:mc :result])))
+          (is (= @expected-batches (get-in (st/db store) [:mc :batches])))
+          (is (= expected-stress (get-in (st/db store) [:stress :result]))))
+        (let [stop-cb (box)]
+          (bridge/stop! :quant #(put! stop-cb true))
+          (is (= true (await (take-fut stop-cb 10000))))
+          (is (= true (await (take-fut stopped 10000)))))))))
