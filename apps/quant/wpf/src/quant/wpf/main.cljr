@@ -1,0 +1,239 @@
+(ns quant.wpf.main
+  "Quant Desk on WPF (ClojureCLR). Entry points called by `CloViewHost.exe` with
+  `--ns quant.wpf.main`:
+
+    start!               interactive WPF app + real `QuantBackend.java` child process
+    run-headless-smoke!  `--headless-smoke`: off-screen WPF checks -> JSON report
+    run-tests!           `--run-tests`: shared unit + Java parity tests on ClojureCLR"
+  (:require [clojure.edn :as edn]
+            [cloview.bridge :as bridge]
+            [cloview.bridge.loopback :as loopback]
+            [cloview.bridge.manifest :as manifest]
+            [cloview.core.reconcile :as r]
+            [cloview.core.store :as st]
+            [cloview.verify.report :as report]
+            [cloview.verify.test-runner :as test-runner]
+            [cloview.wpf.app :as app-clr]
+            [cloview.wpf.dispatch :as dispatch]
+            [cloview.wpf.interop :as wpf]
+            [quant.core :as core]))
+
+(import '[System.Windows Window RoutedEventArgs]
+        '[System.Windows.Controls TextBox TextBlock]
+        '[System.Windows.Controls.Primitives ButtonBase])
+
+;; ---------------------------------------------------------------------------
+;; App directory resolution & interactive shell
+
+(defn app-dir
+  "Resolve `apps/quant` (the folder holding `backend/backend-manifest.json`) across
+  `CLOVIEW_APP_DIR`, the repo root, `apps/quant/`, `apps/quant/wpf/` or `target/clr-host`."
+  []
+  (let [has-backend? (fn [d]
+                       (and d (System.IO.File/Exists
+                               (System.IO.Path/Combine (str d) "backend" "backend-manifest.json"))))
+        candidate (fn [d]
+                    (cond
+                      (has-backend? d) d
+                      (and d (has-backend? (System.IO.Path/Combine (str d) "apps" "quant")))
+                      (System.IO.Path/Combine (str d) "apps" "quant")
+                      :else nil))
+        parent (fn [d]
+                 (when d
+                   (let [p (System.IO.Path/GetFullPath (System.IO.Path/Combine (str d) ".."))]
+                     (when-not (= p (System.IO.Path/GetFullPath (str d))) p))))
+        env (System.Environment/GetEnvironmentVariable "CLOVIEW_APP_DIR")
+        base System.AppContext/BaseDirectory
+        cwd System.Environment/CurrentDirectory]
+    (System.IO.Path/GetFullPath
+     (str (or (when (seq env) env)
+              (some candidate (concat (take 5 (take-while some? (iterate parent cwd)))
+                                      (take 6 (take-while some? (iterate parent base)))))
+              cwd)))))
+
+(defn start!
+  "Called by `CloViewHost` before `Application.Run()`."
+  [_application]
+  (core/register!)
+  (let [dir (app-dir)
+        m (app-clr/start! {:store core/store
+                           :view core/root
+                           :title "Quant Desk - WPF"
+                           :width 1040
+                           :height 820
+                           :app-id "quant"})]
+    (bridge/install! {:manifests [(manifest/parse
+                                   (System.IO.File/ReadAllText
+                                    (System.IO.Path/Combine dir "backend" "backend-manifest.json")
+                                    System.Text.Encoding/UTF8))]
+                      :vars {:appDir dir
+                             :dataDir (System.IO.Path/Combine
+                                       (System.Environment/GetFolderPath
+                                        System.Environment+SpecialFolder/LocalApplicationData)
+                                       "cloview-quant")
+                             :tempDir (System.IO.Path/GetTempPath)}
+                      :dispatch! (fn [ev] (st/dispatch! core/store ev))
+                      :on-status [:quant/backend-status]
+                      :on-log (fn [id {:keys [level message]}]
+                                (println (str "[" (name id) " " level "] " message)))
+                      :app-info {:name "quant-desk"}})
+    (st/dispatch! core/store [:licensing/init])
+    m))
+
+;; ---------------------------------------------------------------------------
+;; Headless WPF smoke
+
+(def ^:private loopback-manifest
+  {:manifest_version 1
+   :id "quant"
+   :name "Quant WPF Smoke Loopback"
+   :protocol "cloview-bridge/1"
+   :command {:default ["unused"]}
+   :start "on-launch"})
+
+(defn- install-memory-storage! [disk]
+  (st/reg-fx :storage/put
+             (fn [v _]
+               (doseq [p (if (map? v) [v] v)]
+                 (swap! disk assoc (:key p) (edn/read-string (pr-str (:value p)))))))
+  (st/reg-fx :storage/get
+             (fn [{:keys [key on-loaded]} {:keys [dispatch!]}]
+               (dispatch! (conj on-loaded (get @disk key)))))
+  (st/reg-fx :storage/remove
+             (fn [{:keys [key on-removed]} {:keys [dispatch!]}]
+               (swap! disk dissoc key)
+               (when on-removed (dispatch! on-removed)))))
+
+(defn- by-id [rctx id] (r/handle-by-test-id rctx id))
+
+(defn- keyed-handle [rctx k]
+  (some (fn [i] (when (= k (:key i)) (:handle i))) (r/instance-seq rctx)))
+
+(defn- click! [rctx id]
+  (let [b (by-id rctx id)]
+    (if (instance? ButtonBase b)
+      (do (.RaiseEvent ^ButtonBase b (RoutedEventArgs. ButtonBase/ClickEvent))
+          (dispatch/pump!)
+          true)
+      false)))
+
+(defn- enter-text! [rctx id text]
+  (let [tb (by-id rctx id)]
+    (if (instance? TextBox tb)
+      (do (.set_Text ^TextBox tb (str text))
+          (.set_CaretIndex ^TextBox tb (int (count (str text))))
+          (dispatch/pump!)
+          true)
+      false)))
+
+(defn- text-of [rctx id] (some-> ^TextBlock (by-id rctx id) .Text))
+
+(defn- modal-visibility [rctx]
+  (some-> (keyed-handle rctx :cloview/license-modal) wpf/state deref :overlay .Visibility str))
+
+(defn- checks! [rep]
+  (let [disk (atom {})
+        _ (core/register! {:machine-id "quant-wpf-smoke-machine"})
+        _ (install-memory-storage! disk)
+        store (st/create-store {:db (assoc core/initial-db :batch-delay-ms 0)})
+        _ (bridge/install! {:manifests [loopback-manifest]
+                            :transport-fn (loopback/transport-fn (core/make-backend-contract)
+                                                                 {:name "quant-wpf-smoke"})
+                            :dispatch! (fn [ev] (st/dispatch! store ev))
+                            :on-status [:quant/backend-status]})
+        _ (st/dispatch! store [:licensing/init])
+        {:keys [window rctx unmount!]} (app-clr/mount! {:store store
+                                                        :view core/root
+                                                        :title "quant wpf smoke"
+                                                        :width 1040
+                                                        :height 860
+                                                        :offscreen? true})]
+    (try
+      (try (.Show ^Window window) (dispatch/pump!)
+           (catch System.Exception e (report/error! rep "show-window" e)))
+      (report/check! rep "shell/title" "Quant Desk" (text-of rctx "quant-title"))
+      (report/check! rep "shell/backend-ready" "Backend: ready" (text-of rctx "backend-status"))
+      (report/check! rep "licensing/initial-trial" "Licence: Trial (3 free left)"
+                     (text-of rctx "license-status"))
+
+      ;; 1. Compound projection
+      (report/check! rep "compound/clicked" true (click! rctx "run-compound"))
+      (let [expected-comp (core/format-cents (get-in (st/db store) [:compound :result :final_cents]))]
+        (report/check! rep "compound/final-rendered" expected-comp (text-of rctx "compound-final"))
+        (report/check! rep "compound/contributed-rendered" "$85,000.00"
+                       (text-of rctx "compound-contributed"))
+
+        ;; 2. Monte Carlo 5-batch stream
+        (report/check! rep "mc/clicked" true (click! rctx "run-mc"))
+        (report/check! rep "mc/progress-complete" "500 / 500 paths (100%)"
+                       (text-of rctx "mc-progress-text"))
+        (report/check! rep "mc/batch-5-mounted" "TextBlock"
+                       (wpf/type-name (by-id rctx "mc-batch-5")))
+        (report/check! rep "mc/p50-rendered"
+                       (core/format-cents (get-in (st/db store) [:mc :result :p50_cents]))
+                       (text-of rctx "mc-p50"))
+
+        ;; 3. Metered trial (3 free runs)
+        (click! rctx "run-stress")
+        (report/check! rep "stress/base-matches-compound" expected-comp
+                       (text-of rctx "stress-final-base"))
+        (report/check! rep "licensing/after-use-1" "Licence: Trial (2 free left)"
+                       (text-of rctx "license-status"))
+
+        (click! rctx "run-stress")
+        (report/check! rep "licensing/after-use-2" "Licence: Trial (1 free left)"
+                       (text-of rctx "license-status"))
+
+        (click! rctx "run-stress")
+        (report/check! rep "licensing/after-use-3" "Licence: Trial (0 free left)"
+                       (text-of rctx "license-status"))
+
+        ;; Switch preset before the 4th press so auto-resume updates the rendered scenarios
+        (click! rctx "preset-growth")
+        (click! rctx "run-stress")
+        (report/check! rep "licensing/modal-visible" "Visible" (modal-visibility rctx))
+        (report/check! rep "licensing/modal-reason"
+                       "You have used all free tries of this feature."
+                       (text-of rctx "license-reason"))
+        (report/check! rep "stress/blocked-before-unlock" expected-comp
+                       (text-of rctx "stress-final-base"))
+
+        ;; 4. Offline ES256 unlock + automatic resume
+        (report/check! rep "licensing/key-entered" true
+                       (enter-text! rctx "license-key" core/sample-pro-key))
+        (report/check! rep "licensing/activate-clicked" true
+                       (click! rctx "license-activate"))
+        (report/check! rep "licensing/modal-collapsed" "Collapsed" (modal-visibility rctx))
+        (report/check! rep "licensing/pro-unlocked" "Licence: Pro (Demo Quant Desk)"
+                       (text-of rctx "license-status"))
+        (let [growth-base (core/format-cents
+                           (:final_cents (first (get-in (st/db store) [:stress :result :scenarios]))))]
+          (report/check! rep "stress/resumed-with-growth-preset" true
+                         (and (not= expected-comp growth-base)
+                              (= growth-base (text-of rctx "stress-final-base"))))))
+      (finally
+        (bridge/stop! :quant)
+        (unmount!)
+        (.Close ^Window window)))))
+
+(defn run-headless-smoke!
+  "Off-screen WPF smoke of Quant Desk. Writes JSON to `out-path`; returns 0 when all checks pass."
+  [out-path]
+  (let [started (report/now-ms)
+        rep (report/new-report "quant-clr-wpf-smoke" "clr/wpf")]
+    (swap! rep assoc :env (report/host-info))
+    (try
+      (checks! rep)
+      (catch System.Exception e
+        (report/error! rep "quant" e)
+        (println (str e))))
+    (let [final (report/finish rep started (report/now-ms))]
+      (report/write-json! out-path final)
+      (println (str "quant clr wpf smoke: " (if (:ok final) "OK" "FAILED")
+                    " (" (:checks_passed final) "/" (:checks_total final) " checks) -> " out-path))
+      (if (:ok final) 0 1))))
+
+(defn run-tests!
+  "Shared Quant Desk unit + Java parity tests on ClojureCLR. Returns exit code."
+  [out-path]
+  (test-runner/run-namespaces! '[quant.core-test] out-path))

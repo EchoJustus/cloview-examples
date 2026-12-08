@@ -1,0 +1,7 @@
+;; ClojureCLR view of the shared Quant Desk sources (cljr reads deps-clr.edn first).
+{:paths ["src"]
+ :deps {cloview/core {:local/root "../../../../cloview-core/modules/core"}
+        cloview/fx {:local/root "../../../../cloview-core/modules/fx"}
+        cloview/bridge {:local/root "../../../../cloview-core/modules/bridge"}
+        cloview/licensing {:local/root "../../../../cloview-core/modules/licensing"}}
+ :aliases {:test {:extra-paths ["test"]}}}

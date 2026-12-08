@@ -1,0 +1,13 @@
+{
+  "manifest_version": 1,
+  "id": "quant",
+  "name": "Quant Desk Java Engine",
+  "protocol": "cloview-bridge/1",
+  "command": {
+    "default": ["java", "${appDir}/backend/java/QuantBackend.java"]
+  },
+  "start": "on-launch",
+  "startup_timeout_ms": 30000,
+  "request_timeout_ms": 60000,
+  "shutdown_timeout_ms": 3000
+}

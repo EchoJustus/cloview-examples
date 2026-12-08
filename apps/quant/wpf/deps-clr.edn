@@ -1,0 +1,8 @@
+;; Quant Desk on WPF (ClojureCLR). Run via CloViewHost.exe with --ns quant.wpf.main:
+;;   bb run:quant:wpf       ; stage + build + interactive window + real QuantBackend.java
+;;   bb smoke:quant:wpf     ; off-screen WPF smoke -> verify/out/quant-clr-wpf-smoke.json
+;;   bb quant:test:clr      ; shared + Java subprocess parity tests on ClojureCLR
+{:paths ["src"]
+ :deps {cloview/wpf {:local/root "../../../../cloview-core/modules/wpf"}
+        cloview/verify {:local/root "../../../../cloview-core/verify"}
+        quant/shared {:local/root "../shared"}}}

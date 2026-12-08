@@ -17,6 +17,7 @@ project, commercial or not.** The framework itself, [cloview-core], has its own 
 | App | What it shows | Hosts | Evidence |
 |---|---|---|---|
 | **[Fitness](apps/fitness)** (flagship) | A workout tracker with five tabs (Catalog, Plan Builder, Execution Log, Anatomy & Analytics, Calendar) built as **one shared `.cljc` app** with thin host entry points; about 90% of its code is shared. Keyed lists, multi-select filters, plan editing, heart-rate import, a month calendar, and `:ui/native` renderers for the anatomy heatmap, the radar and the calorie chart. | JavaFX, WPF, Flutter | A frozen acceptance benchmark ([`benchmarks/fitness-baseline`](benchmarks/fitness-baseline)): its 37 business oracles pass on all three hosts (Windows run of 2026-10-25). Case-by-case status: [capability map](docs/FITNESS_CAPABILITY_MAP.md). |
+| **[Quant](apps/quant)** | **Mode B polyglot backend (`cloview.bridge`)** + **offline ES256 feature unlock (`cloview.licensing`)**: a single-file Java 11+ JSON-RPC 2.0 engine (`QuantBackend.java`) over stdio, deterministic integer/basis-point compound projections, 5-batch Monte Carlo streaming (`$/progress`, `$/stream`) with `:backend/cancel`, and a 3-use metered trial unlocking a multi-regime Pro stress report offline. Over 80% shared `.cljc` using canonical tags only. | JavaFX, WPF, Flutter | Shared loopback + licensing lifecycle tests, real `QuantBackend.java` child-process parity tests on Clojure/JVM, ClojureCLR and ClojureDart, and off-screen GUI smokes on JavaFX, WPF and Flutter. |
 
 More apps will join this table ("Adding an example app" below). Apps built and hosted
 elsewhere are listed in the **[community showcase](showcase/README.md)**.
@@ -32,15 +33,17 @@ git clone https://github.com/echojustus/cloview-examples
 cd cloview-examples
 clj -M:fitness                 # fitness unit tests + the 37 business oracles (JVM)
 clj -M:run-fitness-javafx      # the fitness app on JavaFX
+clj -M:quant-test              # quant unit tests + real Java backend parity (JVM)
+clj -M:run-quant-javafx        # the quant app on JavaFX (+ QuantBackend.java)
 ```
 
 With [babashka](https://babashka.org), `bb tasks` lists every task:
 
 | Host | Tests + business oracles | Off-screen smoke | Interactive |
 |---|---|---|---|
-| JVM | `bb fitness:test` | `bb smoke:fitness:javafx` | `bb run:fitness:javafx` |
-| CLR (Windows) | `bb fitness:test:clr` | `bb smoke:fitness:wpf` | `bb run:fitness:wpf` |
-| Flutter (≥ 3.35) | `bb fitness:flutter` | (widget test inside) | `bb run:fitness:flutter` |
+| JVM | `bb fitness:test` · `bb quant:test` | `bb smoke:fitness:javafx` · `bb smoke:quant:javafx` | `bb run:fitness:javafx` · `bb run:quant:javafx` |
+| CLR (Windows) | `bb fitness:test:clr` · `bb quant:test:clr` | `bb smoke:fitness:wpf` · `bb smoke:quant:wpf` | `bb run:fitness:wpf` · `bb run:quant:wpf` |
+| Flutter (≥ 3.35) | `bb fitness:flutter` · `bb quant:flutter` | (widget tests inside) | `bb run:fitness:flutter` · `bb run:quant:flutter` |
 
 - `bb fitness:test` also runs the benchmark's own Python checkers (package integrity,
   fixtures, the `--observed` comparison), and `clj -M:static-check` checks every app
@@ -56,7 +59,8 @@ With [babashka](https://babashka.org), `bb tasks` lists every task:
 ```
 cloview-examples/
 ├── apps/
-│   └── fitness/                   the flagship app: shared .cljc app + javafx / wpf / flutter entry points
+│   ├── fitness/                   the flagship app: shared .cljc app + javafx / wpf / flutter entry points
+│   └── quant/                     Mode B Java backend (cloview.bridge) + metered trial & ES256 unlock (cloview.licensing)
 ├── benchmarks/
 │   └── fitness-baseline/          the fitness app's frozen acceptance package (docs, oracles, fixtures, tools)
 ├── docs/

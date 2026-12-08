@@ -27,7 +27,7 @@ concurrency:
 
 jobs:
   linux:
-    name: Fitness tests, oracles, static check, smoke, benchmark checkers
+    name: Example tests, oracles, static check, smokes, benchmark checkers
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -63,12 +63,18 @@ jobs:
       - name: Fitness unit tests and the 37 business oracles
         run: clojure -M:fitness --out-dir verify/out
 
+      - name: Quant unit tests and Java backend parity
+        run: clojure -M:quant-test --out verify/out/quant-jvm-tests.json
+
       - name: Static check of apps/ against cloview-core
         run: clojure -M:static-check
 
-      # The fitness app off-screen on JavaFX (Xvfb, software rendering).
+      # Off-screen JavaFX smokes (Xvfb, software rendering).
       - name: JavaFX smoke of the fitness app (Xvfb)
         run: xvfb-run -a clojure -J-Dprism.order=sw -M:smoke-fitness-javafx verify/out/fitness-jvm-smoke.json
+
+      - name: JavaFX smoke of the quant app (Xvfb)
+        run: xvfb-run -a clojure -J-Dprism.order=sw -M:smoke-quant-javafx verify/out/quant-jvm-smoke.json
 
       - name: Benchmark checkers
         working-directory: cloview-examples/benchmarks/fitness-baseline
@@ -89,9 +95,9 @@ jobs:
           retention-days: 14
 
   clr:
-    # The fitness tests and oracles on ClojureCLR through the Clojure.Main tool (the Windows
-    # harness runs them inside the real WPF host).
-    name: Fitness on ClojureCLR
+    # The shared example tests and oracles on ClojureCLR through the Clojure.Main tool
+    # (the Windows harness runs them inside the real WPF host).
+    name: Example apps on ClojureCLR
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
@@ -127,6 +133,13 @@ jobs:
       - name: --observed check of the CLR envelope
         working-directory: cloview-examples/benchmarks/fitness-baseline
         run: python3 -I tools/check_fixtures.py --observed ../../verify/out/fitness-clr-business-results.json
+
+      - name: Quant unit tests and Java backend parity
+        run: |
+          mkdir -p verify/out
+          C="$PWD/../cloview-core"
+          export CLOJURE_LOAD_PATH="$C/modules/core/src:$C/modules/fx/src:$C/modules/bridge/src:$C/modules/licensing/src:$C/verify/src:$PWD/apps/quant/shared/src:$PWD/apps/quant/shared/test"
+          Clojure.Main -e "(require 'cloview.verify.test-runner) (System.Environment/Exit (cloview.verify.test-runner/run-namespaces! '[quant.core-test] \"verify/out/quant-clr-tests.json\"))"
 
       - name: Summary
         if: always()
