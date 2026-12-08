@@ -1,7 +1,9 @@
 # cloview-examples: notes for Claude Code
 
-Example apps for cloview: one declarative `.cljc` UI rendered natively by cljfx/JavaFX
-(JVM), WPF (ClojureCLR) and Flutter (ClojureDart). The framework is **cloview-core**,
+Example apps for cloview: one declarative `.cljc` UI rendered natively on desktop by
+cljfx/JavaFX (Clojure/JVM) and WPF (ClojureCLR), with Flutter (ClojureDart) preserved as
+an opt-in, feature-frozen V1 baseline on `apps/fitness` and `apps/quant`
+([`docs/FLUTTER_TARGET.md`](docs/FLUTTER_TARGET.md)). The framework is **cloview-core**,
 cloned next to this repository (`../cloview-core`); its `CLAUDE.md`, `README.md`
 ("Working in this repository") and `docs/ARCHITECTURE.md` hold the framework's rules,
 and its `docs/STAGE_2_2_DECISIONS.md` the decisions of both repositories.
@@ -38,13 +40,15 @@ marks CHOSEN, and ask about any still marked PROPOSED.
 
 ```bash
 clojure -M:fitness         # fitness unit tests + the 37 business oracles (JVM)
-clojure -M:static-check    # cloview-core's static check on apps/: calls, arities, portability, ClojureDart coverage
+clojure -M:quant-test      # quant unit tests + real Java backend parity (JVM)
+clojure -M:static-check    # cloview-core's static check on apps/: calls, arities, portability
 python3 -I benchmarks/fitness-baseline/tools/check_package.py   # the frozen package is intact
 ```
 
-On Windows, these also apply: `verify/run-windows-checks.ps1`, steps 01–05. CI runs the
-Linux checks (`.github/workflows/ci.yml`, with cloview-core checked out next to this
-repository); the harness runs on `windows-harness.yml`.
+On Windows, these also apply: `verify/run-windows-checks.ps1` (`-SkipFlutter` for JVM+CLR
+desktop work; step 04 included when touching `fitness` or `quant` shared/Flutter code). CI
+runs the Linux checks (`.github/workflows/ci.yml`, with cloview-core checked out next to
+this repository); the harness runs on `windows-harness.yml`.
 
 ## Rules
 
@@ -60,10 +64,16 @@ repository); the harness runs on `windows-harness.yml`.
   GPL-2.0-or-later as a Secondary License. Never "harmonise" them, never add a
   rights-reserved line or a note that excludes files from the licence. One app folder may
   get its own `LICENSE` only with a one-line entry under "Exceptions" in `README.md`.
-- **The framework's portability rules apply to the apps** (cloview-core's ARCHITECTURE.md
-  §6): `:cljd` first in reader conditionals; only ClojureDart-defined symbols in
-  Dart-compiled files; ordinal string order; no `str` of doubles in UI or JSON; no
-  top-level side effects; no type hints on struct locals in `.cljr`.
+- **New apps target JavaFX and WPF; portability rules follow an app's targets**
+  (cloview-core's ARCHITECTURE.md §6, [`docs/FLUTTER_TARGET.md`](docs/FLUTTER_TARGET.md)):
+  - Every app follows the JVM + CLR desktop rules: no `compare-and-set!` with a literal
+    expected value; ordinal string order (`cloview.core.order`); ASCII case changes for
+    identifiers (`cloview.core.text`); no `str` of doubles in UI or JSON; no type hints on
+    struct locals in `.cljr`.
+  - Apps that include an `apps/<name>/flutter/` folder (`fitness` and `quant`) also keep
+    the ClojureDart rules (`:cljd` first in reader conditionals, symbols within
+    `cljd-publics.edn`, no top-level side effects). New desktop-only apps omit `flutter/`,
+    and `clojure -M:static-check` automatically exempts them from ClojureDart checks.
 - **Framework changes belong in cloview-core.** Tasks and scripts here only read the
   sibling checkout; never write into it.
 
