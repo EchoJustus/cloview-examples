@@ -1,0 +1,311 @@
+(ns analytics.wpf.main
+  "Polyglot Analytics Workbench on WPF (ClojureCLR). Entry points called by
+  `CloViewHost.exe` with `--ns analytics.wpf.main`:
+
+    start!               interactive WPF app + switchable R / Scicloj / Python workers
+    run-headless-smoke!  `--headless-smoke`: off-screen WPF checks -> JSON report
+    run-tests!           `--run-tests`: shared unit + live 3-backend parity tests on CLR"
+  (:require [analytics.core :as core]
+            [cloview.bridge :as bridge]
+            [cloview.bridge.loopback :as loopback]
+            [cloview.core.reconcile :as r]
+            [cloview.core.store :as st]
+            [cloview.verify.report :as report]
+            [cloview.verify.test-runner :as test-runner]
+            [cloview.wpf.app :as app-clr]
+            [cloview.wpf.dispatch :as dispatch]
+            [cloview.wpf.interop :as wpf]
+            [cloview.wpf.webview :as wpf-wv]))
+
+(import '[System.Windows Window RoutedEventArgs]
+        '[System.Windows.Controls Slider TabControl TextBlock]
+        '[System.Windows.Controls.Primitives ButtonBase])
+
+;; ---------------------------------------------------------------------------
+;; App directory resolution & interactive shell
+
+(defn app-dir
+  "Resolve `apps/analytics` (holding `backend/python/backend.py`) across `CLOVIEW_APP_DIR`,
+  the repo root, `apps/analytics/`, `apps/analytics/wpf/` or `target/clr-host`."
+  []
+  (let [has-backend? (fn [d]
+                       (and d (System.IO.File/Exists
+                               (System.IO.Path/Combine (str d) "backend" "python" "backend.py"))))
+        candidate (fn [d]
+                    (cond
+                      (has-backend? d) d
+                      (and d (has-backend? (System.IO.Path/Combine (str d) "apps" "analytics")))
+                      (System.IO.Path/Combine (str d) "apps" "analytics")
+                      :else nil))
+        parent (fn [d]
+                 (when d
+                   (let [p (System.IO.Path/GetFullPath (System.IO.Path/Combine (str d) ".."))]
+                     (when-not (= p (System.IO.Path/GetFullPath (str d))) p))))
+        env (System.Environment/GetEnvironmentVariable "CLOVIEW_APP_DIR")
+        base System.AppContext/BaseDirectory
+        cwd System.Environment/CurrentDirectory]
+    (System.IO.Path/GetFullPath
+     (str (or (when (seq env) env)
+              (some candidate (concat (take 5 (take-while some? (iterate parent cwd)))
+                                      (take 6 (take-while some? (iterate parent base)))))
+              cwd)))))
+
+(defn start!
+  "Called by `CloViewHost` before `Application.Run()`."
+  [_application]
+  (core/register!)
+  (let [dir (app-dir)
+        cli-args (vec (seq (System.Environment/GetCommandLineArgs)))
+        env-backend (System.Environment/GetEnvironmentVariable "CLOVIEW_BACKEND")
+        startup-backend (core/resolve-startup-backend cli-args env-backend)
+        m (app-clr/start! {:store core/store
+                           :view core/root
+                           :title "Polyglot Analytics Workbench - WPF"
+                           :width 1240
+                           :height 840
+                           :design :fluent
+                           :app-id "analytics"})]
+    (bridge/install! {:manifests (core/make-manifests)
+                      :vars {:appDir dir
+                             :dataDir (System.IO.Path/Combine
+                                       (System.Environment/GetFolderPath
+                                        System.Environment+SpecialFolder/LocalApplicationData)
+                                       "cloview-analytics")
+                             :tempDir (System.IO.Path/GetTempPath)}
+                      :dispatch! (fn [ev] (st/dispatch! core/store ev))
+                      :on-status [:analytics/backend-status]
+                      :on-log (fn [id {:keys [level message]}]
+                                (println (str "[" (name id) " " level "] " message)))
+                      :app-info {:name "polyglot-analytics"}})
+    (st/dispatch! core/store [:analytics/init startup-backend])
+    m))
+
+;; ---------------------------------------------------------------------------
+;; Headless WPF smoke
+
+(def ^:private loopback-manifests
+  [{:manifest_version 1
+    :id "r"
+    :name "R WPF Smoke Loopback"
+    :protocol "cloview-bridge/1"
+    :command {:default ["unused-r"]}
+    :start "on-demand"}
+   {:manifest_version 1
+    :id "scicloj"
+    :name "Scicloj WPF Smoke Loopback"
+    :protocol "cloview-bridge/1"
+    :command {:default ["unused-scicloj"]}
+    :start "on-demand"}
+   {:manifest_version 1
+    :id "python"
+    :name "Python WPF Smoke Loopback"
+    :protocol "cloview-bridge/1"
+    :command {:default ["unused-python"]}
+    :start "on-demand"}])
+
+;; Valid 1x1 white PNG (67 bytes) for deterministic zero-dependency WPF BitmapImage loading
+(def ^:private minimal-png-base64
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4////fwAJ+wP9KobjigAAAABJRU5ErkJggg==")
+
+(defn- write-fixtures! []
+  (let [dir (System.IO.Path/Combine (System.IO.Path/GetTempPath) "cloview-analytics-wpf-smoke")
+        _ (System.IO.Directory/CreateDirectory dir)
+        png-path (System.IO.Path/Combine dir "fixture-plot.png")
+        html-path (System.IO.Path/Combine dir "fixture-widget.html")]
+    (System.IO.File/WriteAllBytes png-path (System.Convert/FromBase64String minimal-png-base64))
+    (System.IO.File/WriteAllText
+     html-path
+     (str "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head>"
+          "<body><div id=\"w\">Analytics WPF Widget Fixture</div></body></html>")
+     System.Text.Encoding/UTF8)
+    {:png-path png-path
+     :html-path html-path}))
+
+(defn- by-id [rctx id] (r/handle-by-test-id rctx id))
+
+(defn- text-of [rctx id]
+  (or (let [el (by-id rctx id)]
+        (when (instance? TextBlock el) (.Text ^TextBlock el)))
+      (let [el (by-id rctx (str id "/value"))]
+        (when (instance? TextBlock el) (.Text ^TextBlock el)))
+      (let [el (by-id rctx (str id "/text"))]
+        (when (instance? TextBlock el) (.Text ^TextBlock el)))))
+
+(defn- click! [rctx id]
+  (let [b (by-id rctx id)]
+    (if (instance? ButtonBase b)
+      (do (.RaiseEvent ^ButtonBase b (RoutedEventArgs. ButtonBase/ClickEvent))
+          (dispatch/pump!)
+          true)
+      false)))
+
+(defn- set-slider! [rctx id val]
+  (let [s (by-id rctx id)]
+    (if (instance? Slider s)
+      (do (.set_Value ^Slider s (double val))
+          (dispatch/pump!)
+          true)
+      false)))
+
+(defn- pump-until [pred max-ms]
+  (let [step 25
+        iters (quot max-ms step)]
+    (loop [i 0]
+      (dispatch/pump!)
+      (cond
+        (pred) true
+        (>= i iters) false
+        :else (do (System.Threading.Thread/Sleep (int step))
+                  (recur (inc i)))))))
+
+(defn- exec-wv2-js! [wv-border script]
+  (when-some [core-wv2 (:core-wv2 @(wpf/state wv-border))]
+    (let [mi (.GetMethod (.GetType ^Object core-wv2)
+                         "ExecuteScriptAsync"
+                         (into-array System.Type [System.String]))]
+      (when mi
+        (.Invoke mi core-wv2 (into-array System.Object [(str script)]))
+        true))))
+
+(defn- checks! [rep]
+  (let [{:keys [png-path html-path]} (write-fixtures!)
+        _ (core/register!)
+        store (st/create-store {:db core/initial-db})
+        _ (bridge/install! {:manifests loopback-manifests
+                            :transport-fn (loopback/transport-fn
+                                           (core/make-loopback-contract {:png-path png-path
+                                                                         :html-path html-path})
+                                           {:name "analytics-wpf-smoke"})
+                            :dispatch! (fn [ev] (st/dispatch! store ev))
+                            :on-status [:analytics/backend-status]})
+        _ (st/dispatch! store [:analytics/init :r])
+        {:keys [window rctx unmount!]} (app-clr/mount! {:store store
+                                                        :view core/root
+                                                        :title "analytics wpf smoke"
+                                                        :width 1240
+                                                        :height 860
+                                                        :design :fluent
+                                                        :offscreen? true})]
+    (try
+      (try (.Show ^Window window) (dispatch/pump!)
+           (catch System.Exception e (report/error! rep "show-window" e)))
+
+      ;; 1. Header & initial 4 KPIs
+      (report/check! rep "shell/title" "Polyglot Analytics Workbench" (text-of rctx "analytics-title"))
+      (report/check! rep "shell/engine-r" "Engine: R" (text-of rctx "active-backend-badge"))
+      (report/check! rep "shell/worker-ready" "Worker: ready" (text-of rctx "backend-status"))
+      (report/check! rep "shell/two-tabs" 2
+                     (some-> ^TabControl (by-id rctx "analytics-tabs") .Items .Count))
+      (let [k0 (core/compute-kpis (st/db store))]
+        (report/check! rep "kpi/initial-cohorts" "6 / 6" (text-of rctx "kpi-cohorts"))
+        (report/check! rep "kpi/initial-total" (:total-text k0) (text-of rctx "kpi-total"))
+        (report/check! rep "kpi/initial-mean" (:mean-text k0) (text-of rctx "kpi-mean"))
+        (report/check! rep "kpi/initial-slope" (:slope-text k0) (text-of rctx "kpi-slope")))
+
+      ;; 2. Single-process engine switching (:r -> :scicloj -> :python -> :r)
+      (report/check! rep "engine/click-scicloj" true (click! rctx "backend-select-scicloj"))
+      (report/check! rep "engine/scicloj-badge" "Engine: Scicloj" (text-of rctx "active-backend-badge"))
+      (report/check! rep "engine/r-stopped" :stopped (bridge/status :r))
+      (report/check! rep "engine/scicloj-ready" :ready (bridge/status :scicloj))
+
+      (report/check! rep "engine/click-python" true (click! rctx "backend-select-python"))
+      (report/check! rep "engine/python-badge" "Engine: Python" (text-of rctx "active-backend-badge"))
+      (report/check! rep "engine/scicloj-stopped" :stopped (bridge/status :scicloj))
+      (report/check! rep "engine/python-ready" :ready (bridge/status :python))
+
+      (report/check! rep "engine/click-r" true (click! rctx "backend-select-r"))
+      (report/check! rep "engine/r-badge-restored" "Engine: R" (text-of rctx "active-backend-badge"))
+      (report/check! rep "engine/python-stopped" :stopped (bridge/status :python))
+
+      ;; 3. Live Design System & Light/Dark theme toggling
+      (click! rctx "design-modern")
+      (report/check! rep "design/modern" :modern (:design (st/db store)))
+      (click! rctx "design-gnome")
+      (report/check! rep "design/gnome" :gnome (:design (st/db store)))
+      (click! rctx "design-fluent")
+      (report/check! rep "design/fluent" :fluent (:design (st/db store)))
+      (click! rctx "toggle-theme")
+      (report/check! rep "theme/dark" :dark (:theme-mode (st/db store)))
+      (click! rctx "toggle-theme")
+      (report/check! rep "theme/light" :light (:theme-mode (st/db store)))
+
+      ;; 4. Real WPF Slider interaction
+      (report/check! rep "slider/set-140" true (set-slider! rctx "gain-slider" 140))
+      (report/check! rep "slider/gain-140-label" "140%" (text-of rctx "gain-value"))
+      (set-slider! rctx "gain-slider" 100)
+      (report/check! rep "slider/gain-100-reset" "100%" (text-of rctx "gain-value"))
+
+      ;; 5. Tier 1 native :ui/interactive-plot WPF Canvas brush gesture -> updates KPIs
+      (let [plot-el (by-id rctx "plot-cohort-bars")
+            pstate @(wpf/state plot-el)
+            snap ((:overlay-state pstate))
+            cm (get-in (st/db store) [:cloview/plots :cohort-bars :image :coordmap])
+            items (get-in cm [:panels 0 :items])
+            b2 (:bbox (nth items 1))
+            b3 (:bbox (nth items 2))
+            sx (* 0.5 (+ (double (:left b2)) (double (:right b2))))
+            sy (* 0.5 (+ (double (:top b2)) (double (:bottom b2))))
+            ex (* 0.5 (+ (double (:left b3)) (double (:right b3))))]
+        (report/check! rep "tier1/plot-image-loaded" true (boolean (:image-loaded? snap)))
+        ((:simulate-brush! pstate) [sx sy] [ex sy])
+        (dispatch/pump!)
+        (report/check! rep "tier1/brush-selected-cohorts" ["C2" "C3"]
+                       (:selected-cohorts (st/db store)))
+        (report/check! rep "tier1/brush-updates-kpi-cohorts" "2 / 6"
+                       (text-of rctx "kpi-cohorts"))
+        (report/check! rep "tier1/brush-updates-kpi-total"
+                       (:total-text (core/compute-kpis (st/db store)))
+                       (text-of rctx "kpi-total")))
+
+      ;; 6. Tier 2 :ui/webview bidirectional message & Clear Selection round-trip
+      (st/dispatch! store [:analytics/set-tab :webview-widget])
+      (dispatch/pump!)
+      (let [wv-el (by-id rctx "widget-cohort")
+            _ (report/check! rep "tier2/webview-mounted" true (some? wv-el))
+            wv-loaded? (and wv-el
+                            (pump-until #(:page-loaded? (wpf-wv/webview-state wv-el)) 6000))]
+        (if wv-loaded?
+          (do
+            (exec-wv2-js!
+             wv-el
+             "window.cloview.postMessage({source:'python',kind:'select',keys:['C1','C4','C5']});")
+            (pump-until #(= ["C1" "C4" "C5"] (:selected-cohorts (st/db store))) 4000))
+          ;; Fallback on machines without Evergreen WebView2 runtime installed
+          (do
+            (st/dispatch! store [:analytics/on-widget-message
+                                 {:source "python" :kind "select" :keys ["C1" "C4" "C5"]}])
+            (dispatch/pump!)))
+        (report/check! rep "tier2/widget-message-updates-kpis" "3 / 6"
+                       (text-of rctx "kpi-cohorts"))
+        (report/check! rep "tier2/clear-clicked" true (click! rctx "clear-selection"))
+        (report/check! rep "tier2/clear-resets-kpis" "6 / 6"
+                       (text-of rctx "kpi-cohorts"))
+        (report/check! rep "tier2/clear-pushes-bridge-data" true
+                       (boolean (get-in (st/db store) [:widget-bridge-data :clear_selection]))))
+      (finally
+        (bridge/shutdown-all! 0)
+        (unmount!)
+        (.Close ^Window window)))))
+
+(defn run-headless-smoke!
+  "Off-screen WPF smoke of the Polyglot Analytics Workbench. Writes JSON to `out-path`;
+  returns 0 when all checks pass."
+  [out-path]
+  (let [started (report/now-ms)
+        rep (report/new-report "analytics-clr-wpf-smoke" "clr/wpf")]
+    (swap! rep assoc :env (report/host-info))
+    (try
+      (checks! rep)
+      (catch System.Exception e
+        (report/error! rep "analytics" e)
+        (println (str e))))
+    (let [final (report/finish rep started (report/now-ms))]
+      (report/write-json! out-path final)
+      (println (str "analytics clr wpf smoke: " (if (:ok final) "OK" "FAILED")
+                    " (" (:checks_passed final) "/" (:checks_total final) " checks) -> " out-path))
+      (if (:ok final) 0 1))))
+
+(defn run-tests!
+  "Shared Analytics Workbench unit + live 3-backend parity tests on ClojureCLR."
+  [out-path]
+  (test-runner/run-namespaces! '[analytics.core-test] out-path))

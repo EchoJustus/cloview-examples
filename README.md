@@ -24,7 +24,8 @@ project, commercial or not.** The framework itself, [cloview-core], has its own 
 | App | What it shows | Hosts | Evidence |
 |---|---|---|---|
 | **[Fitness](apps/fitness)** (flagship) | A workout tracker with five tabs (Catalog, Plan Builder, Execution Log, Anatomy & Analytics, Calendar) built as **one shared `.cljc` app** with thin host entry points; about 90% of its code is shared. Keyed lists, multi-select filters, plan editing, heart-rate import, a month calendar, and `:ui/native` renderers for the anatomy heatmap, the radar and the calorie chart. | JavaFX, WPF (+ frozen Flutter) | A frozen acceptance benchmark ([`benchmarks/fitness-baseline`](benchmarks/fitness-baseline)): its 37 business oracles pass on JavaFX and WPF (and on the frozen Flutter target; [`docs/FLUTTER_TARGET.md`](docs/FLUTTER_TARGET.md)). Case-by-case status: [capability map](docs/FITNESS_CAPABILITY_MAP.md). |
-| **[Quant](apps/quant)** | **Mode B polyglot backend (`cloview.bridge`)** + **offline ES256 feature unlock (`cloview.licensing`)**: a single-file Java 11+ JSON-RPC 2.0 engine (`QuantBackend.java`) over stdio, deterministic integer/basis-point compound projections, 5-batch Monte Carlo streaming (`$/progress`, `$/stream`) with `:backend/cancel`, and a 3-use metered trial unlocking a multi-regime Pro stress report offline. Over 80% shared `.cljc` using canonical tags only. | JavaFX, WPF (+ frozen Flutter) | Shared loopback + licensing lifecycle tests, real `QuantBackend.java` child-process parity tests on Clojure/JVM and ClojureCLR (plus frozen ClojureDart), and off-screen GUI smokes on JavaFX and WPF (plus frozen Flutter widget tests). |
+| **[Quant](apps/quant)** | **Mode B polyglot backend (`cloview.bridge`)** + **offline ES256 feature unlock (`cloview.licensing`)**: a single-file Java 11+ JSON-RPC 2.0 engine (`QuantBackend.java`) over stdio, deterministic integer/basis-point compound projections, 5-batch Monte Carlo streaming (`$/progress`, `$/stream`) with `:backend/cancel`, and a 3-use metered trial unlocking a multi-regime Pro stress report offline. Over 80% shared `.cljc` using canonical tags and the `:modern` (Primer) Light/Dark design system. | JavaFX, WPF (+ frozen Flutter) | Shared loopback + licensing lifecycle tests, real `QuantBackend.java` child-process parity tests on Clojure/JVM and ClojureCLR (plus frozen ClojureDart), and off-screen GUI smokes on JavaFX and WPF (plus frozen Flutter widget tests). |
+| **[Analytics](apps/analytics)** (Stage 3+ polyglot workbench) | **Three live-switchable Mode B visualization workers (`cloview.bridge.plot`)** — **R** (`ggplot2` + `plotly`), **Scicloj** (`Kindly` Vega-Lite + headless Java2D), and **Python 3** (zero-`pip` stdlib) — with single-process discipline (`:backend/stop` on switch), **Tier 1** 60-120 fps native `:ui/interactive-plot` Canvas brushing linked to KPI cards and an OLS regression trend plot, **Tier 2** bidirectional `:ui/webview` HTML widget islands (`window.cloview`), and live `:fluent` / `:gnome` / `:modern` Light & Dark design switching. | JavaFX, WPF | Shared loopback contract tests, live 3-backend (R, Scicloj, Python) stdio subprocess parity tests on both Clojure/JVM and ClojureCLR, and off-screen JavaFX & WPF GUI smokes driving Tier 1 brushing and Tier 2 WebView round-trips. |
 
 More desktop apps will join this table ("Adding an example app" below). Apps built and
 hosted elsewhere are listed in the **[community showcase](showcase/README.md)**.
@@ -42,14 +43,16 @@ clj -M:fitness                 # fitness unit tests + the 37 business oracles (J
 clj -M:run-fitness-javafx      # the fitness app on JavaFX
 clj -M:quant-test              # quant unit tests + real Java backend parity (JVM)
 clj -M:run-quant-javafx        # the quant app on JavaFX (+ QuantBackend.java)
+clj -M:analytics-test          # analytics loopback + live R/Scicloj/Python parity (JVM)
+clj -M:run-analytics-javafx    # the analytics workbench on JavaFX (--backend r|scicloj|python)
 ```
 
 With [babashka](https://babashka.org), `bb tasks` lists every task:
 
 | Host | Tests + business oracles | Off-screen smoke | Interactive |
 |---|---|---|---|
-| JVM (JavaFX) | `bb fitness:test` · `bb quant:test` | `bb smoke:fitness:javafx` · `bb smoke:quant:javafx` | `bb run:fitness:javafx` · `bb run:quant:javafx` |
-| CLR / WPF (Windows) | `bb fitness:test:clr` · `bb quant:test:clr` | `bb smoke:fitness:wpf` · `bb smoke:quant:wpf` | `bb run:fitness:wpf` · `bb run:quant:wpf` |
+| JVM (JavaFX) | `bb fitness:test` · `bb quant:test` · `bb analytics:test` | `bb smoke:fitness:javafx` · `bb smoke:quant:javafx` · `bb smoke:analytics:javafx` | `bb run:fitness:javafx` · `bb run:quant:javafx` · `bb run:analytics:javafx` |
+| CLR / WPF (Windows) | `bb fitness:test:clr` · `bb quant:test:clr` · `bb analytics:test:clr` | `bb smoke:fitness:wpf` · `bb smoke:quant:wpf` · `bb smoke:analytics:wpf` | `bb run:fitness:wpf` · `bb run:quant:wpf` · `bb run:analytics:wpf` |
 
 For the opt-in frozen Flutter commands (`bb fitness:flutter`, `bb quant:flutter`, …), see
 [`docs/FLUTTER_TARGET.md`](docs/FLUTTER_TARGET.md).
@@ -69,6 +72,7 @@ For the opt-in frozen Flutter commands (`bb fitness:flutter`, `bb quant:flutter`
 ```
 cloview-examples/
 ├── apps/
+│   ├── analytics/                 Stage 3+ polyglot analytics workbench: R / Scicloj / Python Mode B workers (javafx + wpf)
 │   ├── fitness/                   the flagship app: shared .cljc app + javafx / wpf (+ frozen flutter)
 │   └── quant/                     Mode B Java backend (cloview.bridge) + metered trial & ES256 unlock (cloview.licensing)
 ├── benchmarks/

@@ -8,15 +8,19 @@
   Writes JSON (default `verify/out/quant-jvm-smoke.json`); exits 0 when all checks pass."
   (:require [cljfx.api :as fx]
             [clojure.edn :as edn]
+            [clojure.string :as str]
             [cloview.bridge :as bridge]
             [cloview.bridge.loopback :as loopback]
             [cloview.core.store :as st]
+            [cloview.core.theme :as core-theme]
             [cloview.javafx.app :as jvm]
+            [cloview.javafx.theme :as jfx-theme]
             [cloview.verify.report :as report]
             [quant.core :as core])
   (:import [javafx.application Platform]
            [javafx.scene Node Parent]
            [javafx.scene.control ButtonBase Label ScrollPane SplitPane Tab TabPane TextField]
+           [javafx.scene.paint Color]
            [javafx.stage Stage Window]))
 
 (set! *warn-on-reflection* true)
@@ -111,6 +115,7 @@
                                        :title "quant smoke"
                                        :width 1040
                                        :height 860
+                                       :design :modern
                                        :showing false
                                        :install-effects? false
                                        :error-handler (fn [^Throwable e]
@@ -143,6 +148,27 @@
       (report/check! rep "shell/backend-ready" "Backend: ready" (text-of stage "backend-status"))
       (report/check! rep "licensing/initial-trial" "Licence: Trial (3 free left)"
                      (text-of stage "license-status"))
+
+      ;; 0. Runtime Dark/Light theme toggle syncs Scene fill, stylesheet & secondary button surface
+      (let [light-sheets (on-fx #(vec (.getStylesheets (.getScene stage))))]
+        (press! stage "toggle-theme")
+        (let [dark-pal (core-theme/palette :modern :dark)
+              expected-fill (Color/web ^String (:bg-canvas dark-pal))
+              actual-fill (on-fx #(.getFill (.getScene stage)))
+              dark-sheets (on-fx #(vec (.getStylesheets (.getScene stage))))
+              btn-style (str/lower-case (str (on-fx #(.getStyle (lookup stage "toggle-theme")))))]
+          (report/check! rep "theme/dark-mode" :dark (:theme-mode (st/db store)))
+          (report/check! rep "theme/dark-scene-fill" expected-fill actual-fill)
+          (report/check! rep "theme/dark-stylesheet-switched"
+                         [true [(jfx-theme/stylesheet-uri :modern :dark)]]
+                         [(not= light-sheets dark-sheets) dark-sheets])
+          (report/check! rep "theme/dark-secondary-button-surface"
+                         [true false]
+                         [(str/includes? btn-style "#21262d")
+                          (or (str/includes? btn-style "#ffffff")
+                              (str/includes? btn-style "rgb(255"))]))
+        (press! stage "toggle-theme")
+        (report/check! rep "theme/light-restored" :light (:theme-mode (st/db store))))
 
       ;; 1. Compound projection
       (press! stage "run-compound")

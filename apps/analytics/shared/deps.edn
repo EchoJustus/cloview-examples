@@ -1,0 +1,10 @@
+;; Polyglot Analytics Workbench — shared .cljc application (JavaFX & WPF desktop targets
+;; driving switchable Mode B R, Scicloj and Python visualization workers).
+;;   clj -M:test     ; deterministic loopback + live 3-backend subprocess parity tests
+{:paths ["src"]
+ :deps {cloview/core {:local/root "../../../../cloview-core/modules/core"}
+        cloview/fx {:local/root "../../../../cloview-core/modules/fx"}
+        cloview/bridge {:local/root "../../../../cloview-core/modules/bridge"}}
+ :aliases {:test {:extra-paths ["test"]
+                  :extra-deps {cloview/verify {:local/root "../../../../cloview-core/verify"}}
+                  :main-opts ["-m" "cloview.verify.test-runner" "analytics.core-test"]}}}

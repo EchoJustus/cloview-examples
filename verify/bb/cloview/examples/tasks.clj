@@ -29,7 +29,8 @@
 (def app-clr-dirs
   "The apps' CLR sources (shared code, its tests, WPF entry points)."
   ["apps/fitness/shared/src" "apps/fitness/shared/test" "apps/fitness/wpf/src"
-   "apps/quant/shared/src" "apps/quant/shared/test" "apps/quant/wpf/src"])
+   "apps/quant/shared/src" "apps/quant/shared/test" "apps/quant/wpf/src"
+   "apps/analytics/shared/src" "apps/analytics/shared/test" "apps/analytics/wpf/src"])
 
 (def clr-source-dirs
   "Everything CloViewHost needs: cloview-core's module sources and verification helpers
@@ -56,6 +57,42 @@
                 (str "-p:CloViewSrcDir=" (fs/absolutize t/clr-src))))
 
 (defn wpf-run! [& args] (apply t/wpf-run! args))
+
+(defn extract-backend-opt
+  "Strip `--backend <r|scicloj|python>` or `--backend=<r|scicloj|python>` from `args`,
+  returning `{:backend <string-or-nil> :extra-env <map-or-nil> :args <remaining-vec>}` so
+  both `clojure` and `CloViewHost.exe` receive `CLOVIEW_BACKEND` in their environment
+  without passing unknown CLI flags to `CloViewHost.exe`."
+  [args]
+  (loop [xs (seq args)
+         found nil
+         kept []]
+    (if-some [[a & more] xs]
+      (let [s (str a)]
+        (cond
+          (and (= "--backend" s) (seq more))
+          (recur (rest more) (str (first more)) kept)
+
+          (str/starts-with? s "--backend=")
+          (recur more (subs s (count "--backend=")) kept)
+
+          :else
+          (recur more found (conj kept s))))
+      {:backend found
+       :extra-env (when (seq found) {"CLOVIEW_BACKEND" found})
+       :args kept})))
+
+(defn wpf-run-analytics!
+  "Launch `analytics.wpf.main` in `CloViewHost`, translating `--backend <id>` into
+  `CLOVIEW_BACKEND` and forwarding remaining host flags (such as `--repl 5555`)."
+  [& raw-args]
+  (let [{:keys [extra-env args]} (extract-backend-opt raw-args)
+        exe (str (fs/path t/host-out (if t/windows? "CloViewHost.exe" "CloViewHost")))
+        cmd (if (fs/exists? exe) [exe] ["dotnet" (str (fs/path t/host-out "CloViewHost.dll"))])
+        full-cmd (concat cmd ["--src" (str (fs/absolutize t/clr-src)) "--ns" "analytics.wpf.main"] args)]
+    (if (seq extra-env)
+      (apply p/shell {:extra-env extra-env} full-cmd)
+      (apply p/shell full-cmd))))
 
 ;; ---------------------------------------------------------------------------
 ;; Flutter

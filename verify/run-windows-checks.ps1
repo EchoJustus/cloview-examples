@@ -82,8 +82,10 @@ function Complete-Run {
   $Summary.expected_files = @('00-summary.json', '01-env-check.json',
                               '02-jvm.log', '02-fitness-jvm-summary.json', '02-fitness-jvm-business-results.json',
                               '02-fitness-jvm-smoke.json', '02-quant-jvm-tests.json', '02-quant-jvm-smoke.json',
+                              '02-analytics-jvm-tests.json', '02-analytics-jvm-smoke.json',
                               '03-clr.log', '03-fitness-clr-summary.json', '03-fitness-clr-business-results.json',
                               '03-fitness-clr-wpf-smoke.json', '03-quant-clr-tests.json', '03-quant-clr-wpf-smoke.json',
+                              '03-analytics-clr-tests.json', '03-analytics-clr-wpf-smoke.json',
                               '04-dart.log', '04-fitness-dart-summary.json', '04-fitness-dart-business-results.json',
                               '05-baseline-checks.log')
   $present = @(Get-ChildItem -LiteralPath $OutDir -File | Where-Object { $_.Name -ne '.gitkeep' } | ForEach-Object { $_.Name })
@@ -722,9 +724,20 @@ if ($SkipJvm) {
     $jvm.quant_smoke_exit = Invoke-Clj $log02 @('-M:smoke-quant-javafx:cljfx-git', $qjson02)
     $jvm.cljfx_from_git = $true
   }
+  Write-Section $log02 'JVM: analytics unit tests + live R/Scicloj/Python backend parity (clj -M:analytics-test)'
+  $jvm.analytics_tests_exit = Invoke-Clj $log02 @('-M:analytics-test', '--out', 'verify/out/02-analytics-jvm-tests.json')
+  Write-Section $log02 'JavaFX off-screen smoke of the analytics workbench'
+  $ajson02 = 'verify/out/02-analytics-jvm-smoke.json'
+  $jvm.analytics_smoke_exit = Invoke-Clj $log02 @('-M:smoke-analytics-javafx', $ajson02)
+  if ($jvm.analytics_smoke_exit -ne 0 -and -not (Test-Path -LiteralPath (Join-Path $RepoRoot $ajson02))) {
+    Write-Section $log02 'Retry analytics smoke with cljfx from GitHub (:cljfx-git alias)'
+    $jvm.analytics_smoke_exit = Invoke-Clj $log02 @('-M:smoke-analytics-javafx:cljfx-git', $ajson02)
+    $jvm.cljfx_from_git = $true
+  }
   $s2 = 'ok'
   if ($jvm.tests_exit -ne 0 -or $jvm.static_check_exit -ne 0 -or $jvm.smoke_exit -ne 0 -or
-      $jvm.quant_tests_exit -ne 0 -or $jvm.quant_smoke_exit -ne 0) { $s2 = 'failed' }
+      $jvm.quant_tests_exit -ne 0 -or $jvm.quant_smoke_exit -ne 0 -or
+      $jvm.analytics_tests_exit -ne 0 -or $jvm.analytics_smoke_exit -ne 0) { $s2 = 'failed' }
   $jvm.duration_s = [int]((Get-Date) - $start).TotalSeconds
   Set-Step '02-jvm' $s2 $jvm
 }
@@ -755,7 +768,8 @@ if ($SkipClr) {
   # keep in sync with clr-source-dirs in verify/bb/cloview/examples/tasks.clj
   $coreDirs = @('modules\core\src', 'modules\fx\src', 'modules\bridge\src', 'modules\licensing\src', 'modules\wpf\src', 'verify\src')
   $appDirs = @('apps\fitness\shared\src', 'apps\fitness\shared\test', 'apps\fitness\wpf\src',
-               'apps\quant\shared\src', 'apps\quant\shared\test', 'apps\quant\wpf\src')
+               'apps\quant\shared\src', 'apps\quant\shared\test', 'apps\quant\wpf\src',
+               'apps\analytics\shared\src', 'apps\analytics\shared\test', 'apps\analytics\wpf\src')
   $staged = 0
   foreach ($d in $coreDirs) {
     $n = Copy-SourceTree (Join-Path $CoreRoot $d) $stagedDir @('.clj', '.cljc', '.cljr')
@@ -805,17 +819,26 @@ if ($SkipClr) {
     Write-Section $log03 'CLR: off-screen WPF smoke of the quant app (CloViewHost --ns quant.wpf.main --headless-smoke)'
     $clr.quant_smoke_exit = Invoke-Logged $log03 $HostExe @('--src', $stagedDir, '--ns', 'quant.wpf.main', '--headless-smoke',
                                                             '--out', (Join-Path $OutDir '03-quant-clr-wpf-smoke.json'))
+    Write-Section $log03 'CLR: analytics unit tests + live R/Scicloj/Python backend parity (CloViewHost --ns analytics.wpf.main --run-tests)'
+    $clr.analytics_tests_exit = Invoke-Logged $log03 $HostExe @('--src', $stagedDir, '--ns', 'analytics.wpf.main', '--run-tests',
+                                                                '--out', (Join-Path $OutDir '03-analytics-clr-tests.json'))
+    Write-Section $log03 'CLR: off-screen WPF smoke of the analytics workbench (CloViewHost --ns analytics.wpf.main --headless-smoke)'
+    $clr.analytics_smoke_exit = Invoke-Logged $log03 $HostExe @('--src', $stagedDir, '--ns', 'analytics.wpf.main', '--headless-smoke',
+                                                                '--out', (Join-Path $OutDir '03-analytics-clr-wpf-smoke.json'))
   } else {
     Add-Log $log03 ('CloViewHost was not built in this run (' + $HostExe + ') - skipping CLR runs')
     $clr.tests_exit = 'not-run'
     $clr.smoke_exit = 'not-run'
     $clr.quant_tests_exit = 'not-run'
     $clr.quant_smoke_exit = 'not-run'
+    $clr.analytics_tests_exit = 'not-run'
+    $clr.analytics_smoke_exit = 'not-run'
   }
 
   $s3 = 'ok'
   if (-not ($clr.build_exit -is [int]) -or $clr.build_exit -ne 0 -or $clr.tests_exit -ne 0 -or $clr.smoke_exit -ne 0 -or
-      $clr.quant_tests_exit -ne 0 -or $clr.quant_smoke_exit -ne 0) { $s3 = 'failed' }
+      $clr.quant_tests_exit -ne 0 -or $clr.quant_smoke_exit -ne 0 -or
+      $clr.analytics_tests_exit -ne 0 -or $clr.analytics_smoke_exit -ne 0) { $s3 = 'failed' }
   $clr.duration_s = [int]((Get-Date) - $start).TotalSeconds
   Set-Step '03-clr' $s3 $clr
 }

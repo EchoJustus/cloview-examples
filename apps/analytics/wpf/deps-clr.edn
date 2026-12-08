@@ -1,0 +1,8 @@
+;; Polyglot Analytics Workbench on WPF (ClojureCLR). Run via CloViewHost.exe with --ns analytics.wpf.main:
+;;   bb run:analytics:wpf       ; stage + build + interactive window (--backend r|scicloj|python)
+;;   bb smoke:analytics:wpf     ; off-screen WPF smoke -> verify/out/analytics-clr-wpf-smoke.json
+;;   bb analytics:test:clr      ; shared + live 3-backend subprocess parity tests on ClojureCLR
+{:paths ["src"]
+ :deps {cloview/wpf {:local/root "../../../../cloview-core/modules/wpf"}
+        cloview/verify {:local/root "../../../../cloview-core/verify"}
+        analytics/shared {:local/root "../shared"}}}

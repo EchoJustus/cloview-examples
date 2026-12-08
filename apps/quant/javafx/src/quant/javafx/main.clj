@@ -34,6 +34,7 @@
                                    :title "Quant Desk - JavaFX"
                                    :width 1040
                                    :height 820
+                                   :design :modern
                                    :app-id "quant"}
                                   opts))]
     (bridge/install! {:manifests [(manifest/parse (slurp (str dir "/backend/backend-manifest.json")

@@ -8,7 +8,9 @@
   on Clojure/JVM, ClojureCLR and ClojureDart without floating-point drift."
   (:require [clojure.string :as str]
             [cloview.bridge.protocol :as p]
+            [cloview.core.components :as comps]
             [cloview.core.store :as st]
+            [cloview.core.theme :as theme]
             [cloview.licensing :as licensing]
             [cloview.licensing.ui :as ui]))
 
@@ -312,6 +314,7 @@
 
 (def initial-db
   {:preset :balanced
+   :theme-mode :light
    :inputs (:balanced presets)
    :seed 42
    :batch-delay-ms 60
@@ -348,6 +351,10 @@
       (if-some [p (get presets preset-id)]
         (assoc db :preset preset-id :inputs p)
         db))
+
+    :quant/toggle-theme
+    (fn [db _]
+      (assoc db :theme-mode (if (= :dark (:theme-mode db)) :light :dark)))
 
     :quant/input
     (fn [db [_ field raw]]
@@ -488,142 +495,190 @@
                               opts))))
 
 (defn register!
-  "Idempotently install licensing and register all Quant Desk event handlers."
+  "Idempotently install licensing, composite components, and Quant Desk event handlers."
   ([] (register! {}))
   ([licensing-opts]
+   (comps/register!)
    (install-licensing! licensing-opts)
    (st/register-handlers! handlers)))
 
 ;; ---------------------------------------------------------------------------
-;; Declarative canonical view (db -> hiccup)
+;; Declarative canonical view (:modern GitHub Primer financial terminal, db -> hiccup)
 
-(def ^:private card-style
-  {:background "#FFFFFF"
-   :border-width 1
-   :border-color "#CBD5E1"
-   :radius 8
-   :padding 14})
+(defn- quant-palette [db]
+  (theme/palette {:design :modern :mode (:theme-mode db :light)}))
 
-(defn- stat-pill [label value test-id]
-  [:ui/box {:style {:background "#F1F5F9" :radius 6 :padding [8 12]}}
-   [:ui/column {:gap 2}
-    [:ui/text {:text label :style {:font-size 11 :color "#475569"}}]
-    [:ui/text {:test-id test-id :text value
-               :style {:font-size 15 :font-weight :bold :color "#0F172A"}}]]])
+(defn- section-card-style [p]
+  {:background (:bg-surface p)
+   :border {:width 1 :color (:border-subtle p)}
+   :radius 10
+   :padding 16
+   :shadow :sm})
 
-(defn- labeled-field [label test-id value field]
-  [:ui/column {:gap 4 :style {:width 140}}
-   [:ui/text {:text label :style {:font-size 11 :color "#475569"}}]
+(defn- stat-pill [p label value test-id]
+  [:ui/box {:style {:background (:bg-subtle p)
+                    :border {:width 1 :color (:border-subtle p)}
+                    :radius 8
+                    :padding [10 14]
+                    :min-width 150}}
+   [:ui/column {:gap 3}
+    [:ui/text {:text label
+               :style {:font-size 11 :font-weight :semibold :color (:text-secondary p)}}]
+    [:ui/text {:test-id test-id
+               :text value
+               :style {:font-size 16 :font-weight :bold :color (:text-primary p)}}]]])
+
+(defn- labeled-field [p label test-id value field]
+  [:ui/column {:gap 4 :style {:width 144}}
+   [:ui/text {:text label
+              :style {:font-size 11 :font-weight :semibold :color (:text-secondary p)}}]
    [:ui/text-input {:test-id test-id
                     :value (str value)
+                    :style (theme/input-style {:design :modern :theme p})
                     :on-change [:quant/input field]}]])
 
-(defn- progress-bar [done total]
+(defn- progress-bar [p done total]
   (let [track-w 280
         pct (if (pos? total) (clamp (quot (* done 100) total) 0 100) 0)
         fill-w (quot (* track-w pct) 100)]
-    [:ui/box {:style {:width track-w :height 10 :background "#E2E8F0" :radius 5}}
+    [:ui/box {:style {:width track-w
+                      :height 10
+                      :background (:bg-subtle p)
+                      :border {:width 1 :color (:border-subtle p)}
+                      :radius 5}}
      [:ui/align {:align :left}
-      [:ui/box {:style {:width fill-w :height 10 :background "#1D4ED8" :radius 5}}
+      [:ui/box {:style {:width fill-w :height 8 :background (:accent p) :radius 4}}
        [:ui/spacer]]]]))
 
-(defn- header-bar [db]
-  (let [bstatus (name (get-in db [:backend :status] :idle))
+(defn- status-pill [p tone test-id text]
+  (let [{:keys [fg bg border]} (theme/tone-tokens p tone)]
+    [:ui/box {:style {:background bg
+                      :border {:width 1 :color border}
+                      :radius 6
+                      :padding [4 10]}}
+     [:ui/text (cond-> {:text text
+                        :style {:font-size 12 :font-weight :semibold :color fg}}
+                 test-id (assoc :test-id test-id))]]))
+
+(defn- header-bar [db p]
+  (let [raw-status (get-in db [:backend :status] :idle)
+        bstatus (name raw-status)
+        btone (case raw-status :ready :success :crashed :danger :neutral)
         {:keys [licensed? remaining]} (licensing/status db stress-feature stress-gate)
         licensee (get-in db [:cloview/licensing :license :licensee])
         lic-label (cond
                     licensed? (str "Licence: Pro (" (or licensee "Unlocked") ")")
                     (some? remaining) (str "Licence: Trial (" remaining " free left)")
-                    :else "Licence: Loading")]
-    [:ui/box {:style {:background "#0F172A" :padding [12 16]}}
+                    :else "Licence: Loading")
+        dark? (= :dark (:mode p))]
+    [:ui/box {:style {:background (:bg-surface p)
+                      :border {:width 1 :color (:border-subtle p)}
+                      :padding [12 18]}}
      [:ui/column {:gap 6}
       [:ui/wrap {:gap 10 :run-gap 8}
        [:ui/text {:test-id "quant-title"
                   :text "Quant Desk"
-                  :style {:font-size 20 :font-weight :bold :color "#F8FAFC"}}]
-       [:ui/box {:style {:background "#1E293B" :radius 6 :padding [4 10]}}
-        [:ui/text {:test-id "backend-status"
-                   :text (str "Backend: " bstatus)
-                   :style {:font-size 12 :color "#E2E8F0"}}]]
-       [:ui/box {:style {:background (if licensed? "#14532D" "#1E293B") :radius 6 :padding [4 10]}}
-        [:ui/text {:test-id "license-status"
-                   :text lic-label
-                   :style {:font-size 12 :color "#F8FAFC"}}]]
+                  :style {:font-size 20 :font-weight :bold :color (:text-primary p)}}]
+       (status-pill p btone "backend-status" (str "Backend: " bstatus))
+       (status-pill p (if licensed? :success :accent) "license-status" lic-label)
        (if licensed?
          [:ui/button {:key :deactivate
                       :test-id "deactivate-license"
                       :label "Deactivate"
+                      :design :modern
+                      :variant :danger
                       :on-press [:licensing/deactivate]}]
          (list
           [:ui/button {:key :fill-demo
                        :test-id "fill-demo-key"
                        :label "Fill Demo Key"
+                       :design :modern
+                       :variant :secondary
                        :on-press [:quant/fill-demo-key]}]
           [:ui/button {:key :open-lic
                        :test-id "open-license"
                        :label "Unlock Pro..."
-                       :on-press [:licensing/prompt stress-feature]}]))]
-      [:ui/text {:text "Mode B Java Engine + Offline ES256 Licensing"
+                       :design :modern
+                       :variant :primary
+                       :on-press [:licensing/prompt stress-feature]}]))
+       [:ui/button {:key :toggle-theme
+                    :test-id "toggle-theme"
+                    :label (if dark? "Light Mode" "Dark Mode")
+                    :design :modern
+                    :variant :secondary
+                    :on-press [:quant/toggle-theme]}]]
+      [:ui/text {:text "Mode B Java Engine + Offline ES256 Licensing (Primer Financial Terminal)"
                  :wrap? true
-                 :style {:font-size 12 :color "#94A3B8"}}]]]))
+                 :style {:font-size 12 :color (:text-secondary p)}}]]]))
 
-(defn- inputs-card [db]
+(defn- inputs-card [db p]
   (let [in (:inputs db)
         cur-preset (:preset db)]
-    [:ui/box {:style card-style}
-     [:ui/column {:gap 10}
+    [:ui/box {:style (section-card-style p)}
+     [:ui/column {:gap 12}
       [:ui/wrap {:gap 8 :run-gap 6}
        [:ui/text {:text "Portfolio Parameters"
-                  :style {:font-size 15 :font-weight :bold :color "#0F172A"}}]
+                  :style {:font-size 15 :font-weight :bold :color (:text-primary p)}}]
        (for [[pid pmap] [[:balanced (:balanced presets)]
                          [:conservative (:conservative presets)]
-                         [:growth (:growth presets)]]]
+                         [:growth (:growth presets)]]
+             :let [active? (= pid cur-preset)]]
          [:ui/button {:key pid
                       :test-id (str "preset-" (name pid))
-                      :label (if (= pid cur-preset) (str "[" (:label pmap) "]") (:label pmap))
+                      :label (if active? (str "[" (:label pmap) "]") (:label pmap))
+                      :design :modern
+                      :variant (if active? :primary :secondary)
                       :on-press [:quant/preset pid]}])]
       [:ui/wrap {:gap 12 :run-gap 10}
-       (labeled-field "Principal ($)" "input-principal" (:principal-input in) :principal)
-       (labeled-field "Monthly ($)" "input-monthly" (:monthly-input in) :monthly)
-       (labeled-field "Annual Return (%)" "input-rate" (:rate-input in) :rate)
-       (labeled-field "Volatility (%)" "input-vol" (:vol-input in) :vol)
-       (labeled-field "Horizon (years)" "input-years" (:years-input in) :years)
-       (labeled-field "MC Paths" "input-paths" (:paths-input in) :paths)]]]))
+       (labeled-field p "Principal ($)" "input-principal" (:principal-input in) :principal)
+       (labeled-field p "Monthly ($)" "input-monthly" (:monthly-input in) :monthly)
+       (labeled-field p "Annual Return (%)" "input-rate" (:rate-input in) :rate)
+       (labeled-field p "Volatility (%)" "input-vol" (:vol-input in) :vol)
+       (labeled-field p "Horizon (years)" "input-years" (:years-input in) :years)
+       (labeled-field p "MC Paths" "input-paths" (:paths-input in) :paths)]]]))
 
-(defn- compound-card [db]
+(defn- compound-card [db p]
   (let [{:keys [busy? result error]} (:compound db)
         yearly (take-last 5 (:yearly result))]
-    [:ui/box {:style card-style}
-     [:ui/column {:gap 10}
+    [:ui/box {:style (section-card-style p)}
+     [:ui/column {:gap 12}
       [:ui/wrap {:gap 10 :run-gap 6}
        [:ui/text {:text "1. Deterministic Compound Projection"
-                  :style {:font-size 15 :font-weight :bold :color "#0F172A"}}]
+                  :style {:font-size 15 :font-weight :bold :color (:text-primary p)}}]
        [:ui/text {:text "(:backend/call -> quant/compound)"
-                  :style {:font-size 11 :color "#64748B"}}]
+                  :style {:font-size 11 :color (:text-muted p)}}]
        [:ui/button {:test-id "run-compound"
                     :label (if busy? "Running..." "Run Compound")
+                    :design :modern
+                    :variant :primary
                     :disabled? busy?
                     :on-press [:quant/run-compound]}]]
       (when error
         [:ui/text {:key :compound-error :test-id "compound-error"
-                   :text error :wrap? true :style {:color "#B3261E"}}])
+                   :text error :wrap? true :style {:color (:danger p)}}])
       [:ui/wrap {:gap 12 :run-gap 8}
-       (stat-pill "Final Balance" (if result (format-cents (:final_cents result)) "--") "compound-final")
-       (stat-pill "Total Contributed" (if result (format-cents (:contributed_cents result)) "--") "compound-contributed")
-       (stat-pill "Net Compound Gain" (if result (format-cents (:gain_cents result)) "--") "compound-gain")]
+       (stat-pill p "Final Balance" (if result (format-cents (:final_cents result)) "--") "compound-final")
+       (stat-pill p "Total Contributed" (if result (format-cents (:contributed_cents result)) "--") "compound-contributed")
+       (stat-pill p "Net Compound Gain" (if result (format-cents (:gain_cents result)) "--") "compound-gain")]
       (when (seq yearly)
-        [:ui/column {:key :compound-yearly :gap 4}
-         [:ui/text {:text "Trailing Annual Checkpoints:"
-                    :style {:font-size 11 :font-weight :bold :color "#475569"}}]
-         (for [row yearly]
-           [:ui/wrap {:key (:year row) :gap 12 :run-gap 4}
-            [:ui/text {:text (str "Year " (:year row)) :style {:width 70 :font-size 12 :color "#334155"}}]
-            [:ui/text {:text (str "Balance: " (format-cents (:balance_cents row)))
-                       :style {:font-size 12 :font-weight :semibold :color "#0F172A"}}]
-            [:ui/text {:text (str "Contributed: " (format-cents (:contributed_cents row)))
-                       :style {:font-size 12 :color "#64748B"}}]])])]]))
+        [:ui/box {:key :compound-yearly
+                  :style {:background (:bg-subtle p)
+                          :border {:width 1 :color (:border-subtle p)}
+                          :radius 8
+                          :padding [10 12]}}
+         [:ui/column {:gap 4}
+          [:ui/text {:text "Trailing Annual Checkpoints:"
+                     :style {:font-size 11 :font-weight :bold :color (:text-secondary p)}}]
+          (for [row yearly]
+            [:ui/wrap {:key (:year row) :gap 12 :run-gap 4}
+             [:ui/text {:text (str "Year " (:year row))
+                        :style {:width 70 :font-size 12 :color (:text-secondary p)}}]
+             [:ui/text {:text (str "Balance: " (format-cents (:balance_cents row)))
+                        :style {:font-size 12 :font-weight :semibold :color (:text-primary p)}}]
+             [:ui/text {:text (str "Contributed: " (format-cents (:contributed_cents row)))
+                        :style {:font-size 12 :color (:text-muted p)}}]])]])]]))
 
-(defn- monte-carlo-card [db]
+(defn- monte-carlo-card [db p]
   (let [{:keys [busy? cancelled? progress batches result error]} (:mc db)
         done (:done progress 0)
         total (:total progress 0)
@@ -631,96 +686,110 @@
         status-text (cond
                       cancelled? (str "Cancelled at " done " / " total " paths (" pct "%)")
                       :else (str done " / " total " paths (" pct "%)"))]
-    [:ui/box {:style card-style}
-     [:ui/column {:gap 10}
+    [:ui/box {:style (section-card-style p)}
+     [:ui/column {:gap 12}
       [:ui/wrap {:gap 10 :run-gap 6}
        [:ui/text {:text "2. Seeded Monte Carlo Simulation"
-                  :style {:font-size 15 :font-weight :bold :color "#0F172A"}}]
+                  :style {:font-size 15 :font-weight :bold :color (:text-primary p)}}]
        [:ui/text {:text "(:backend/stream + :backend/cancel)"
-                  :style {:font-size 11 :color "#64748B"}}]
+                  :style {:font-size 11 :color (:text-muted p)}}]
        [:ui/button {:test-id "run-mc"
                     :label (if busy? "Simulating..." "Run Monte Carlo")
+                    :design :modern
+                    :variant :primary
                     :disabled? busy?
                     :on-press [:quant/run-monte-carlo]}]
        [:ui/button {:test-id "cancel-mc"
                     :label "Cancel"
+                    :design :modern
+                    :variant :danger
                     :disabled? (not busy?)
                     :on-press [:quant/cancel-monte-carlo]}]]
       [:ui/wrap {:gap 12 :run-gap 6}
-       (progress-bar done total)
+       (progress-bar p done total)
        [:ui/text {:test-id "mc-progress-text"
                   :text status-text
-                  :style {:font-size 12 :color "#334155"}}]]
+                  :style {:font-size 12 :font-weight :semibold :color (:text-secondary p)}}]]
       (when error
         [:ui/text {:key :mc-error :test-id "mc-error"
-                   :text error :wrap? true :style {:color "#B3261E"}}])
+                   :text error :wrap? true :style {:color (:danger p)}}])
       [:ui/wrap {:gap 12 :run-gap 8}
-       (stat-pill "P10 (Bear)" (if result (format-cents (:p10_cents result)) "--") "mc-p10")
-       (stat-pill "P50 (Median)" (if result (format-cents (:p50_cents result)) "--") "mc-p50")
-       (stat-pill "P90 (Bull)" (if result (format-cents (:p90_cents result)) "--") "mc-p90")
-       (stat-pill "Loss Prob (< Principal+Contrib)"
+       (stat-pill p "P10 (Bear)" (if result (format-cents (:p10_cents result)) "--") "mc-p10")
+       (stat-pill p "P50 (Median)" (if result (format-cents (:p50_cents result)) "--") "mc-p50")
+       (stat-pill p "P90 (Bull)" (if result (format-cents (:p90_cents result)) "--") "mc-p90")
+       (stat-pill p "Loss Prob (< Principal+Contrib)"
                   (if result (format-bps (:loss_prob_bps result)) "--")
                   "mc-loss-prob")]
       (when (seq batches)
-        [:ui/column {:key :mc-batches :gap 3}
-         [:ui/text {:text "Streamed Batch Checkpoints:"
-                    :style {:font-size 11 :font-weight :bold :color "#475569"}}]
-         (for [item batches]
-           [:ui/text {:key (:batch item)
-                      :test-id (str "mc-batch-" (:batch item))
-                      :wrap? true
-                      :text (str "Batch " (:batch item) " (" (:done item) "/" (:total item)
-                                 " paths) - sample terminal: "
-                                 (format-cents (:sample_terminal_cents item)))
-                      :style {:font-size 12 :color "#334155"}}])])]]))
+        [:ui/box {:key :mc-batches
+                  :style {:background (:bg-subtle p)
+                          :border {:width 1 :color (:border-subtle p)}
+                          :radius 8
+                          :padding [10 12]}}
+         [:ui/column {:gap 3}
+          [:ui/text {:text "Streamed Batch Checkpoints:"
+                     :style {:font-size 11 :font-weight :bold :color (:text-secondary p)}}]
+          (for [item batches]
+            [:ui/text {:key (:batch item)
+                       :test-id (str "mc-batch-" (:batch item))
+                       :wrap? true
+                       :text (str "Batch " (:batch item) " (" (:done item) "/" (:total item)
+                                  " paths) - sample terminal: "
+                                  (format-cents (:sample_terminal_cents item)))
+                       :style {:font-size 12 :color (:text-primary p)}}])]])]]))
 
-(defn- stress-card [db]
+(defn- stress-card [db p]
   (let [{:keys [busy? result error]} (:stress db)
         scenarios (:scenarios result)]
-    [:ui/box {:style card-style}
-     [:ui/column {:gap 10}
+    [:ui/box {:style (section-card-style p)}
+     [:ui/column {:gap 12}
       [:ui/wrap {:gap 10 :run-gap 6}
        [:ui/text {:text "3. Multi-Regime Stress Test Report (Pro)"
-                  :style {:font-size 15 :font-weight :bold :color "#0F172A"}}]
+                  :style {:font-size 15 :font-weight :bold :color (:text-primary p)}}]
        (ui/trial-badge db stress-feature stress-gate)
        [:ui/button {:test-id "run-stress"
                     :label (if busy? "Analyzing..." "Run Stress Report (Pro)")
+                    :design :modern
+                    :variant :primary
                     :disabled? busy?
                     :on-press [:pro/stress-report]}]]
       (when error
         [:ui/text {:key :stress-error :test-id "stress-error"
-                   :text error :wrap? true :style {:color "#B3261E"}}])
+                   :text error :wrap? true :style {:color (:danger p)}}])
       (if (seq scenarios)
         [:ui/column {:key :stress-table :gap 6}
          (for [s scenarios]
            [:ui/box {:key (:id s)
-                     :style {:background "#F8FAFC" :border-width 1 :border-color "#E2E8F0"
-                             :radius 6 :padding [8 12]}}
+                     :style {:background (:bg-subtle p)
+                             :border {:width 1 :color (:border-subtle p)}
+                             :radius 8
+                             :padding [10 14]}}
             [:ui/wrap {:gap 12 :run-gap 4}
              [:ui/text {:text (:label s)
-                        :style {:width 150 :font-size 13 :font-weight :bold :color "#0F172A"}}]
+                        :style {:width 150 :font-size 13 :font-weight :bold :color (:text-primary p)}}]
              [:ui/text {:text (str "Rate: " (format-bps (:rate_bps s)))
-                        :style {:width 110 :font-size 12 :color "#475569"}}]
+                        :style {:width 110 :font-size 12 :color (:text-secondary p)}}]
              [:ui/text {:text (str "Initial Shock: -" (format-bps (:drawdown_bps s)))
-                        :style {:width 150 :font-size 12 :color "#475569"}}]
+                        :style {:width 150 :font-size 12 :color (:text-secondary p)}}]
              [:ui/text {:test-id (str "stress-final-" (:id s))
                         :text (format-cents (:final_cents s))
-                        :style {:font-size 14 :font-weight :bold :color "#0F172A"}}]]])]
+                        :style {:font-size 14 :font-weight :bold :color (:text-primary p)}}]]])]
         [:ui/text {:key :stress-empty
                    :test-id "stress-empty"
                    :text "Run the Pro Stress Report to evaluate Base Case, Stagflation Shock, Rate Spike and Deep Recession regimes."
                    :wrap? true
-                   :style {:font-size 12 :color "#64748B"}}])]]))
+                   :style {:font-size 12 :color (:text-muted p)}}])]]))
 
 (defn root
   "Root declarative view: db -> canonical hiccup."
   [db]
-  [:ui/column {:gap 0 :style {:background "#F1F5F9"} :test-id "quant-root"}
-   (header-bar db)
-   [:ui/scroll {:test-id "quant-scroll"}
-    [:ui/column {:gap 14 :style {:padding 16}}
-     (inputs-card db)
-     (compound-card db)
-     (monte-carlo-card db)
-     (stress-card db)]]
-   (licensing/modal db {:product-name "Quant Desk Pro"})])
+  (let [p (quant-palette db)]
+    [:ui/column {:gap 0 :style {:background (:bg-canvas p)} :test-id "quant-root"}
+     (header-bar db p)
+     [:ui/scroll {:test-id "quant-scroll" :style {:background (:bg-canvas p)}}
+      [:ui/column {:gap 14 :style {:padding 16 :background (:bg-canvas p)}}
+       (inputs-card db p)
+       (compound-card db p)
+       (monte-carlo-card db p)
+       (stress-card db p)]]
+     (licensing/modal db {:product-name "Quant Desk Pro"})]))

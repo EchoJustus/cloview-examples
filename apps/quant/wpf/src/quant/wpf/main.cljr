@@ -61,6 +61,7 @@
                            :title "Quant Desk - WPF"
                            :width 1040
                            :height 820
+                           :design :modern
                            :app-id "quant"})]
     (bridge/install! {:manifests [(manifest/parse
                                    (System.IO.File/ReadAllText
@@ -147,6 +148,7 @@
                                                         :title "quant wpf smoke"
                                                         :width 1040
                                                         :height 860
+                                                        :design :modern
                                                         :offscreen? true})]
     (try
       (try (.Show ^Window window) (dispatch/pump!)

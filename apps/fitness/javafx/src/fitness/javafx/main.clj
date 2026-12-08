@@ -18,6 +18,7 @@
                                    :view views/root
                                    :title "cloview fitness — JavaFX"
                                    :width 1280 :height 860
+                                   :design :fluent
                                    :app-id "fitness"}
                                   opts))]
     (when effects?

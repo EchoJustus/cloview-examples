@@ -38,6 +38,7 @@
                            :view views/root
                            :title "cloview fitness — WPF"
                            :width 1280 :height 860
+                           :design :fluent
                            :app-id "fitness"})]
     (st/dispatch! app/store [:settings/persist true])
     (st/dispatch! app/store [:doc/load])

@@ -65,11 +65,19 @@
 
 (deftest view-tree-normalizes-cleanly-across-states
   (let [{:keys [store]} (boot-loopback!)]
-    (testing "initial state"
+    (testing "initial state and live Primer Light/Dark theme toggle"
       (let [tree (t/normalize (core/root (st/db store)))]
         (is (empty? (t/problems tree)))
         (is (= "Quant Desk" (get-in (t/find-by-test-id tree "quant-title") [:props :text])))
-        (is (= "Backend: ready" (get-in (t/find-by-test-id tree "backend-status") [:props :text])))))
+        (is (= "Backend: ready" (get-in (t/find-by-test-id tree "backend-status") [:props :text])))
+        (is (= "Dark Mode" (get-in (t/find-by-test-id tree "toggle-theme") [:props :label]))))
+      (st/dispatch! store [:quant/toggle-theme])
+      (let [dark-tree (t/normalize (core/root (st/db store)))]
+        (is (= :dark (:theme-mode (st/db store))))
+        (is (empty? (t/problems dark-tree)))
+        (is (= "Light Mode" (get-in (t/find-by-test-id dark-tree "toggle-theme") [:props :label]))))
+      (st/dispatch! store [:quant/toggle-theme])
+      (is (= :light (:theme-mode (st/db store)))))
     (testing "busy streaming state"
       (let [busy-db (-> (st/db store)
                         (assoc-in [:mc :busy?] true)

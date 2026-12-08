@@ -40,6 +40,21 @@
   {:doc "Quant Desk on JavaFX (interactive + real QuantBackend.java)"
    :task (clojure "-M:run-quant-javafx")}
 
+  analytics:test
+  {:doc "Polyglot Analytics Workbench unit + live R/Scicloj/Python parity tests on the JVM -> verify/out/analytics-jvm-tests.json"
+   :task (clojure "-M:analytics-test" "--out" "verify/out/analytics-jvm-tests.json")}
+
+  smoke:analytics:javafx
+  {:doc "Off-screen JavaFX smoke of the Polyglot Analytics Workbench -> verify/out/analytics-jvm-smoke.json"
+   :task (clojure "-M:smoke-analytics-javafx" "verify/out/analytics-jvm-smoke.json")}
+
+  run:analytics:javafx
+  {:doc "Polyglot Analytics Workbench on JavaFX (interactive; supports --backend r|scicloj|python)"
+   :task (let [{:keys [extra-env args]} (x/extract-backend-opt *command-line-args*)]
+           (if (seq extra-env)
+             (apply clojure {:extra-env extra-env} "-M:run-analytics-javafx" args)
+             (apply clojure "-M:run-analytics-javafx" args)))}
+
   wpf:sync
   {:doc "Stage cloview-core's and the apps' .clj/.cljc/.cljr sources into target/clr-src"
    :task (x/wpf-sync!)}
@@ -80,6 +95,21 @@
   {:doc "Quant Desk on WPF (interactive + real QuantBackend.java). Extra args go to CloViewHost"
    :depends [wpf:build]
    :task (apply x/wpf-run! "--ns" "quant.wpf.main" *command-line-args*)}
+
+  analytics:test:clr
+  {:doc "Polyglot Analytics Workbench unit + live R/Scicloj/Python parity tests on ClojureCLR -> verify/out/analytics-clr-tests.json"
+   :depends [wpf:build]
+   :task (x/wpf-run! "--ns" "analytics.wpf.main" "--run-tests" "--out" "verify/out/analytics-clr-tests.json")}
+
+  smoke:analytics:wpf
+  {:doc "Off-screen WPF smoke of the Polyglot Analytics Workbench -> verify/out/analytics-clr-wpf-smoke.json"
+   :depends [wpf:build]
+   :task (x/wpf-run! "--ns" "analytics.wpf.main" "--headless-smoke" "--out" "verify/out/analytics-clr-wpf-smoke.json")}
+
+  run:analytics:wpf
+  {:doc "Polyglot Analytics Workbench on WPF (interactive; supports --backend r|scicloj|python + CloViewHost args)"
+   :depends [wpf:build]
+   :task (apply x/wpf-run-analytics! *command-line-args*)}
 
   flutter:check
   {:doc "Check that Flutter >= 3.35 is on PATH (ClojureDart 0.9.20261002 requirement)"
