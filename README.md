@@ -2,25 +2,32 @@
 
 Example applications and the community showcase for
 **[cloview](https://github.com/echojustus/cloview-core)**: one declarative Clojure UI,
-written once in `.cljc` and rendered natively by JavaFX (cljfx), WPF (ClojureCLR) and
-Flutter (ClojureDart).
+written once in `.cljc` and rendered natively on desktop by **JavaFX (cljfx)** on the JVM
+and **WPF** on ClojureCLR.
+
+The V1 reference apps (`fitness` and `quant`) also include an opt-in, feature-frozen
+**Flutter (ClojureDart)** target kept green on `main`. Early ClojureDart / Flutter work
+concludes at V1 parity because ClojureDart diverges substantially from Clojure/JVM and
+ClojureCLR in language semantics, macro host-pass evaluation and standard-library
+coverage, and Flutter's AOT Dart transpilation and SDK toolchain differ markedly from the
+JVM and CLR desktop workflow; see [`docs/FLUTTER_TARGET.md`](docs/FLUTTER_TARGET.md).
 
 **The code in this repository is MIT-licensed: copy what you need into your own
 project, commercial or not.** The framework itself, [cloview-core], has its own licence
 (see "License" below).
 
-> **Status: before the first public release**, like cloview-core. The apps track
-> cloview-core's `main` branch.
+> **Status: early Stage 3, before the first public release**, like cloview-core. The apps
+> track cloview-core's `main` branch.
 
 ## Gallery
 
 | App | What it shows | Hosts | Evidence |
 |---|---|---|---|
-| **[Fitness](apps/fitness)** (flagship) | A workout tracker with five tabs (Catalog, Plan Builder, Execution Log, Anatomy & Analytics, Calendar) built as **one shared `.cljc` app** with thin host entry points; about 90% of its code is shared. Keyed lists, multi-select filters, plan editing, heart-rate import, a month calendar, and `:ui/native` renderers for the anatomy heatmap, the radar and the calorie chart. | JavaFX, WPF, Flutter | A frozen acceptance benchmark ([`benchmarks/fitness-baseline`](benchmarks/fitness-baseline)): its 37 business oracles pass on all three hosts (Windows run of 2026-10-25). Case-by-case status: [capability map](docs/FITNESS_CAPABILITY_MAP.md). |
-| **[Quant](apps/quant)** | **Mode B polyglot backend (`cloview.bridge`)** + **offline ES256 feature unlock (`cloview.licensing`)**: a single-file Java 11+ JSON-RPC 2.0 engine (`QuantBackend.java`) over stdio, deterministic integer/basis-point compound projections, 5-batch Monte Carlo streaming (`$/progress`, `$/stream`) with `:backend/cancel`, and a 3-use metered trial unlocking a multi-regime Pro stress report offline. Over 80% shared `.cljc` using canonical tags only. | JavaFX, WPF, Flutter | Shared loopback + licensing lifecycle tests, real `QuantBackend.java` child-process parity tests on Clojure/JVM, ClojureCLR and ClojureDart, and off-screen GUI smokes on JavaFX, WPF and Flutter. |
+| **[Fitness](apps/fitness)** (flagship) | A workout tracker with five tabs (Catalog, Plan Builder, Execution Log, Anatomy & Analytics, Calendar) built as **one shared `.cljc` app** with thin host entry points; about 90% of its code is shared. Keyed lists, multi-select filters, plan editing, heart-rate import, a month calendar, and `:ui/native` renderers for the anatomy heatmap, the radar and the calorie chart. | JavaFX, WPF (+ frozen Flutter) | A frozen acceptance benchmark ([`benchmarks/fitness-baseline`](benchmarks/fitness-baseline)): its 37 business oracles pass on JavaFX and WPF (and on the frozen Flutter target; [`docs/FLUTTER_TARGET.md`](docs/FLUTTER_TARGET.md)). Case-by-case status: [capability map](docs/FITNESS_CAPABILITY_MAP.md). |
+| **[Quant](apps/quant)** | **Mode B polyglot backend (`cloview.bridge`)** + **offline ES256 feature unlock (`cloview.licensing`)**: a single-file Java 11+ JSON-RPC 2.0 engine (`QuantBackend.java`) over stdio, deterministic integer/basis-point compound projections, 5-batch Monte Carlo streaming (`$/progress`, `$/stream`) with `:backend/cancel`, and a 3-use metered trial unlocking a multi-regime Pro stress report offline. Over 80% shared `.cljc` using canonical tags only. | JavaFX, WPF (+ frozen Flutter) | Shared loopback + licensing lifecycle tests, real `QuantBackend.java` child-process parity tests on Clojure/JVM and ClojureCLR (plus frozen ClojureDart), and off-screen GUI smokes on JavaFX and WPF (plus frozen Flutter widget tests). |
 
-More apps will join this table ("Adding an example app" below). Apps built and hosted
-elsewhere are listed in the **[community showcase](showcase/README.md)**.
+More desktop apps will join this table ("Adding an example app" below). Apps built and
+hosted elsewhere are listed in the **[community showcase](showcase/README.md)**.
 
 ## Getting started
 
@@ -41,15 +48,18 @@ With [babashka](https://babashka.org), `bb tasks` lists every task:
 
 | Host | Tests + business oracles | Off-screen smoke | Interactive |
 |---|---|---|---|
-| JVM | `bb fitness:test` · `bb quant:test` | `bb smoke:fitness:javafx` · `bb smoke:quant:javafx` | `bb run:fitness:javafx` · `bb run:quant:javafx` |
-| CLR (Windows) | `bb fitness:test:clr` · `bb quant:test:clr` | `bb smoke:fitness:wpf` · `bb smoke:quant:wpf` | `bb run:fitness:wpf` · `bb run:quant:wpf` |
-| Flutter (≥ 3.35) | `bb fitness:flutter` · `bb quant:flutter` | (widget tests inside) | `bb run:fitness:flutter` · `bb run:quant:flutter` |
+| JVM (JavaFX) | `bb fitness:test` · `bb quant:test` | `bb smoke:fitness:javafx` · `bb smoke:quant:javafx` | `bb run:fitness:javafx` · `bb run:quant:javafx` |
+| CLR / WPF (Windows) | `bb fitness:test:clr` · `bb quant:test:clr` | `bb smoke:fitness:wpf` · `bb smoke:quant:wpf` | `bb run:fitness:wpf` · `bb run:quant:wpf` |
+
+For the opt-in frozen Flutter commands (`bb fitness:flutter`, `bb quant:flutter`, …), see
+[`docs/FLUTTER_TARGET.md`](docs/FLUTTER_TARGET.md).
 
 - `bb fitness:test` also runs the benchmark's own Python checkers (package integrity,
   fixtures, the `--observed` comparison), and `clj -M:static-check` checks every app
   under `apps/` with cloview-core's static checker.
-- On Windows, `verify\run-windows-checks.ps1` runs everything on all three hosts and
-  packages the results ([VERIFY_ON_WINDOWS.md](VERIFY_ON_WINDOWS.md)).
+- On Windows, `verify\run-windows-checks.ps1` runs the full verification harness (pass
+  `-SkipFlutter` for JVM + CLR desktop runs) and packages the results
+  ([VERIFY_ON_WINDOWS.md](VERIFY_ON_WINDOWS.md)).
 - Toolchains: those of cloview-core
   ([requirements](https://github.com/echojustus/cloview-core#requirements)), plus
   Python 3.7+ for the benchmark checkers.
@@ -59,16 +69,17 @@ With [babashka](https://babashka.org), `bb tasks` lists every task:
 ```
 cloview-examples/
 ├── apps/
-│   ├── fitness/                   the flagship app: shared .cljc app + javafx / wpf / flutter entry points
+│   ├── fitness/                   the flagship app: shared .cljc app + javafx / wpf (+ frozen flutter)
 │   └── quant/                     Mode B Java backend (cloview.bridge) + metered trial & ES256 unlock (cloview.licensing)
 ├── benchmarks/
 │   └── fitness-baseline/          the fitness app's frozen acceptance package (docs, oracles, fixtures, tools)
 ├── docs/
 │   ├── FITNESS_CAPABILITY_MAP.md  every benchmark capability: cloview support, status, evidence
+│   ├── FLUTTER_TARGET.md          opt-in, feature-frozen Flutter targets (fitness and quant)
 │   └── NATIVE_CONTRACTS.md        the fitness app's :ui/native views
 ├── showcase/                      the community gallery: apps built with cloview elsewhere
 ├── verify/
-│   ├── run-windows-checks.ps1     Windows harness: steps 01–05 and a results zip
+│   ├── run-windows-checks.ps1     Windows harness: steps 01–05 and a results zip (-SkipFlutter for JVM+CLR)
 │   └── bb/cloview/examples/       babashka tasks, built on cloview-core's verify/bb helpers
 ├── deps.edn  bb.edn               JVM aliases and babashka tasks (bb tasks lists them)
 ├── .github/workflows/             CI; it checks out cloview-core next to this repository
@@ -79,13 +90,15 @@ cloview-examples/
 
 ## Adding an example app
 
-1. A folder under `apps/` with the shape of `apps/fitness`: `shared/` holds the app
-   (state, events, effects, views, and their tests) in `.cljc`; `javafx/`, `wpf/` and
-   `flutter/` hold only thin entry points and optional `:ui/native` renderers.
-2. Its `deps.edn` files reach cloview-core with `:local/root` paths into
-   `../cloview-core` (copy them from `apps/fitness`).
-3. Its tests in `deps.edn`, `bb.edn` and CI. `clj -M:static-check` already covers every
-   folder under `apps/`.
+1. A folder under `apps/` targeting the desktop hosts: `shared/` holds the app (state,
+   events, effects, views, and their tests) in `.cljc`; `javafx/` and `wpf/` hold only
+   thin entry points and optional `:ui/native` renderers (no `flutter/` folder is needed;
+   `clj -M:static-check` automatically checks apps without `flutter/` on `:clj` and `:cljr`
+   only).
+2. Its `deps.edn` and `deps-clr.edn` files reach cloview-core with `:local/root` paths
+   into `../cloview-core` (copy them from `apps/quant` or `apps/fitness`).
+3. Its tests and smokes in `deps.edn`, `bb.edn` and CI. `clj -M:static-check` already
+   covers every folder under `apps/`.
 4. A `README.md`: what it demonstrates, how to run it, its host-specific code.
 5. A row in the gallery above.
 
