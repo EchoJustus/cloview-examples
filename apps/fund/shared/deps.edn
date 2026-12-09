@@ -1,0 +1,10 @@
+;; Fund Signal & Multi-Chart Sync Desk — shared .cljc application (JavaFX & WPF desktop
+;; targets driving switchable Mode B Scicloj, R, and Python quantitative & chart workers).
+;;   clj -M:test     ; quant algorithm, crawler wire parsers, zoom sync, and live 3-backend parity
+{:paths ["src"]
+ :deps {cloview/core {:local/root "../../../../cloview-core/modules/core"}
+        cloview/fx {:local/root "../../../../cloview-core/modules/fx"}
+        cloview/bridge {:local/root "../../../../cloview-core/modules/bridge"}}
+ :aliases {:test {:extra-paths ["test"]
+                  :extra-deps {cloview/verify {:local/root "../../../../cloview-core/verify"}}
+                  :main-opts ["-m" "cloview.verify.test-runner" "fund.core-test"]}}}

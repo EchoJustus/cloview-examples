@@ -30,7 +30,8 @@
   "The apps' CLR sources (shared code, its tests, WPF entry points)."
   ["apps/fitness/shared/src" "apps/fitness/shared/test" "apps/fitness/wpf/src"
    "apps/quant/shared/src" "apps/quant/shared/test" "apps/quant/wpf/src"
-   "apps/analytics/shared/src" "apps/analytics/shared/test" "apps/analytics/wpf/src"])
+   "apps/analytics/shared/src" "apps/analytics/shared/test" "apps/analytics/wpf/src"
+   "apps/fund/shared/src" "apps/fund/shared/test" "apps/fund/wpf/src"])
 
 (def clr-source-dirs
   "Everything CloViewHost needs: cloview-core's module sources and verification helpers
@@ -82,17 +83,29 @@
        :extra-env (when (seq found) {"CLOVIEW_BACKEND" found})
        :args kept})))
 
+(defn- wpf-run-backend-ns!
+  "Launch `main-ns` in `CloViewHost`, translating `--backend <id>` into
+  `CLOVIEW_BACKEND` and forwarding remaining host flags (such as `--repl 5555`)."
+  [main-ns raw-args]
+  (let [{:keys [extra-env args]} (extract-backend-opt raw-args)
+        exe (str (fs/path t/host-out (if t/windows? "CloViewHost.exe" "CloViewHost")))
+        cmd (if (fs/exists? exe) [exe] ["dotnet" (str (fs/path t/host-out "CloViewHost.dll"))])
+        full-cmd (concat cmd ["--src" (str (fs/absolutize t/clr-src)) "--ns" main-ns] args)]
+    (if (seq extra-env)
+      (apply p/shell {:extra-env extra-env} full-cmd)
+      (apply p/shell full-cmd))))
+
 (defn wpf-run-analytics!
   "Launch `analytics.wpf.main` in `CloViewHost`, translating `--backend <id>` into
   `CLOVIEW_BACKEND` and forwarding remaining host flags (such as `--repl 5555`)."
   [& raw-args]
-  (let [{:keys [extra-env args]} (extract-backend-opt raw-args)
-        exe (str (fs/path t/host-out (if t/windows? "CloViewHost.exe" "CloViewHost")))
-        cmd (if (fs/exists? exe) [exe] ["dotnet" (str (fs/path t/host-out "CloViewHost.dll"))])
-        full-cmd (concat cmd ["--src" (str (fs/absolutize t/clr-src)) "--ns" "analytics.wpf.main"] args)]
-    (if (seq extra-env)
-      (apply p/shell {:extra-env extra-env} full-cmd)
-      (apply p/shell full-cmd))))
+  (wpf-run-backend-ns! "analytics.wpf.main" raw-args))
+
+(defn wpf-run-fund!
+  "Launch `fund.wpf.main` in `CloViewHost`, translating `--backend <id>` into
+  `CLOVIEW_BACKEND` and forwarding remaining host flags (such as `--repl 5555`)."
+  [& raw-args]
+  (wpf-run-backend-ns! "fund.wpf.main" raw-args))
 
 ;; ---------------------------------------------------------------------------
 ;; Flutter

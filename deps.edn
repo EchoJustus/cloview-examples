@@ -13,6 +13,9 @@
 ;;   clj -M:analytics-test             ; analytics loopback + live R/Scicloj/Python parity tests (JVM)
 ;;   clj -M:smoke-analytics-javafx [out] ; off-screen JavaFX smoke of the analytics workbench
 ;;   clj -M:run-analytics-javafx       ; the analytics workbench window (JavaFX + R/Scicloj/Python)
+;;   clj -M:fund-test                  ; fund quant oracle, crawler parsers, zoom sync & live Scicloj/R/Python parity
+;;   clj -M:smoke-fund-javafx [out]    ; off-screen JavaFX smoke of the fund signal & multi-chart sync desk
+;;   clj -M:run-fund-javafx            ; the fund signal desk window (JavaFX + Scicloj/R/Python)
 ;;   clj -M:static-check               ; calls, arities, portability and ClojureDart coverage of apps/,
 ;;                                     ; checked against cloview-core by its own checker
 ;;   add :cljfx-git (e.g. -M:smoke-fitness-javafx:cljfx-git) if Clojars cannot serve cljfx 1.10.363
@@ -68,6 +71,22 @@
                          :extra-deps {cloview/javafx {:local/root "../cloview-core/modules/javafx"}
                                       analytics/shared {:local/root "apps/analytics/shared"}}
                          :main-opts ["-m" "analytics.javafx.main"]}
+
+  :fund-test {:extra-paths ["apps/fund/shared/test"]
+              :extra-deps {cloview/verify {:local/root "../cloview-core/verify"}
+                           fund/shared {:local/root "apps/fund/shared"}}
+              :main-opts ["-m" "cloview.verify.test-runner" "fund.core-test"]}
+
+  :smoke-fund-javafx {:extra-paths ["apps/fund/javafx/src"]
+                      :extra-deps {cloview/javafx {:local/root "../cloview-core/modules/javafx"}
+                                   cloview/verify {:local/root "../cloview-core/verify"}
+                                   fund/shared {:local/root "apps/fund/shared"}}
+                      :main-opts ["-m" "fund.javafx.smoke"]}
+
+  :run-fund-javafx {:extra-paths ["apps/fund/javafx/src"]
+                    :extra-deps {cloview/javafx {:local/root "../cloview-core/modules/javafx"}
+                                 fund/shared {:local/root "apps/fund/shared"}}
+                    :main-opts ["-m" "fund.javafx.main"]}
 
   ;; cloview-core's static check, run on apps/ (the core's files only feed its index)
   :static-check {:main-opts ["../cloview-core/verify/static_check.clj"

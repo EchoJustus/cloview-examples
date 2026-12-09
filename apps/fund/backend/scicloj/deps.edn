@@ -1,0 +1,7 @@
+{:paths ["src" "../../shared/src"]
+ :deps {org.clojure/clojure {:mvn/version "1.12.6"}
+        org.scicloj/kindly {:mvn/version "4-beta13"}
+        cloview/core {:local/root "../../../../../cloview-core/modules/core"}
+        cloview/fx {:local/root "../../../../../cloview-core/modules/fx"}}
+ :aliases {:run {:jvm-opts ["-Djava.awt.headless=true"]
+                 :main-opts ["-m" "fund.scicloj-backend"]}}}

@@ -26,6 +26,7 @@ project, commercial or not.** The framework itself, [cloview-core], has its own 
 | **[Fitness](apps/fitness)** (flagship) | A workout tracker with five tabs (Catalog, Plan Builder, Execution Log, Anatomy & Analytics, Calendar) built as **one shared `.cljc` app** with thin host entry points; about 90% of its code is shared. Keyed lists, multi-select filters, plan editing, heart-rate import, a month calendar, and `:ui/native` renderers for the anatomy heatmap, the radar and the calorie chart. | JavaFX, WPF (+ frozen Flutter) | A frozen acceptance benchmark ([`benchmarks/fitness-baseline`](benchmarks/fitness-baseline)): its 37 business oracles pass on JavaFX and WPF (and on the frozen Flutter target; [`docs/FLUTTER_TARGET.md`](docs/FLUTTER_TARGET.md)). Case-by-case status: [capability map](docs/FITNESS_CAPABILITY_MAP.md). |
 | **[Quant](apps/quant)** | **Mode B polyglot backend (`cloview.bridge`)** + **offline ES256 feature unlock (`cloview.licensing`)**: a single-file Java 11+ JSON-RPC 2.0 engine (`QuantBackend.java`) over stdio, deterministic integer/basis-point compound projections, 5-batch Monte Carlo streaming (`$/progress`, `$/stream`) with `:backend/cancel`, and a 3-use metered trial unlocking a multi-regime Pro stress report offline. Over 80% shared `.cljc` using canonical tags and the `:modern` (Primer) Light/Dark design system. | JavaFX, WPF (+ frozen Flutter) | Shared loopback + licensing lifecycle tests, real `QuantBackend.java` child-process parity tests on Clojure/JVM and ClojureCLR (plus frozen ClojureDart), and off-screen GUI smokes on JavaFX and WPF (plus frozen Flutter widget tests). |
 | **[Analytics](apps/analytics)** (Stage 3+ polyglot workbench) | **Three live-switchable Mode B visualization workers (`cloview.bridge.plot`)** — **R** (`ggplot2` + `plotly`), **Scicloj** (`Kindly` Vega-Lite + headless Java2D), and **Python 3** (zero-`pip` stdlib) — with single-process discipline (`:backend/stop` on switch), **Tier 1** 60-120 fps native `:ui/interactive-plot` Canvas brushing linked to KPI cards and an OLS regression trend plot, **Tier 2** bidirectional `:ui/webview` HTML widget islands (`window.cloview`), and live `:fluent` / `:gnome` / `:modern` Light & Dark design switching. | JavaFX, WPF | Shared loopback contract tests, live 3-backend (R, Scicloj, Python) stdio subprocess parity tests on both Clojure/JVM and ClojureCLR, and off-screen JavaFX & WPF GUI smokes driving Tier 1 brushing and Tier 2 WebView round-trips. |
+| **[Fund](apps/fund)** (Stage 3+ quant signal & synced multi-chart desk) | **Zero-lookahead quantitative fund/ETF signal pipeline + 3-chart synchronized X-axis date-range zooming** across switchable **Scicloj** (default), **R**, and **Python 3** Mode B workers (`cloview-bridge/1`): 3 stacked `:ui/interactive-plot` charts (`fund_nav`, `fund_pct`, `fund_vol`) with aligned `[68, W-20]` margins and epoch-day `date` `coordmap`s, a 3-row shared-X `:ui/webview` subplot widget (`fund_3panel`) with unified vertical spike crosshair, live CN (Eastmoney, DayFund, `1234567` `fundgz`) & Global (Yahoo Finance v8, Stooq) crawlers, incremental `next-date-from-csv`, and 2-col / 12-col UTF-8 CSV import/export. | JavaFX, WPF | Shared quant algorithm oracle, 6-source crawler wire parser & CSV round-trip unit tests, 3-chart synchronized zoom contract tests, live Scicloj/R/Python subprocess parity tests on Clojure/JVM and ClojureCLR, and off-screen JavaFX & WPF GUI smokes. |
 
 More desktop apps will join this table ("Adding an example app" below). Apps built and
 hosted elsewhere are listed in the **[community showcase](showcase/README.md)**.
@@ -45,14 +46,16 @@ clj -M:quant-test              # quant unit tests + real Java backend parity (JV
 clj -M:run-quant-javafx        # the quant app on JavaFX (+ QuantBackend.java)
 clj -M:analytics-test          # analytics loopback + live R/Scicloj/Python parity (JVM)
 clj -M:run-analytics-javafx    # the analytics workbench on JavaFX (--backend r|scicloj|python)
+clj -M:fund-test               # fund quant oracle, crawler parsers, zoom sync & live parity (JVM)
+clj -M:run-fund-javafx         # the fund signal desk on JavaFX (--backend scicloj|r|python)
 ```
 
 With [babashka](https://babashka.org), `bb tasks` lists every task:
 
 | Host | Tests + business oracles | Off-screen smoke | Interactive |
 |---|---|---|---|
-| JVM (JavaFX) | `bb fitness:test` · `bb quant:test` · `bb analytics:test` | `bb smoke:fitness:javafx` · `bb smoke:quant:javafx` · `bb smoke:analytics:javafx` | `bb run:fitness:javafx` · `bb run:quant:javafx` · `bb run:analytics:javafx` |
-| CLR / WPF (Windows) | `bb fitness:test:clr` · `bb quant:test:clr` · `bb analytics:test:clr` | `bb smoke:fitness:wpf` · `bb smoke:quant:wpf` · `bb smoke:analytics:wpf` | `bb run:fitness:wpf` · `bb run:quant:wpf` · `bb run:analytics:wpf` |
+| JVM (JavaFX) | `bb fitness:test` · `bb quant:test` · `bb analytics:test` · `bb fund:test` | `bb smoke:fitness:javafx` · `bb smoke:quant:javafx` · `bb smoke:analytics:javafx` · `bb smoke:fund:javafx` | `bb run:fitness:javafx` · `bb run:quant:javafx` · `bb run:analytics:javafx` · `bb run:fund:javafx` |
+| CLR / WPF (Windows) | `bb fitness:test:clr` · `bb quant:test:clr` · `bb analytics:test:clr` · `bb fund:test:clr` | `bb smoke:fitness:wpf` · `bb smoke:quant:wpf` · `bb smoke:analytics:wpf` · `bb smoke:fund:wpf` | `bb run:fitness:wpf` · `bb run:quant:wpf` · `bb run:analytics:wpf` · `bb run:fund:wpf` |
 
 For the opt-in frozen Flutter commands (`bb fitness:flutter`, `bb quant:flutter`, …), see
 [`docs/FLUTTER_TARGET.md`](docs/FLUTTER_TARGET.md).
@@ -74,6 +77,7 @@ cloview-examples/
 ├── apps/
 │   ├── analytics/                 Stage 3+ polyglot analytics workbench: R / Scicloj / Python Mode B workers (javafx + wpf)
 │   ├── fitness/                   the flagship app: shared .cljc app + javafx / wpf (+ frozen flutter)
+│   ├── fund/                      Stage 3+ quant signal & 3-chart synced zoom desk: Scicloj / R / Python + CN/Global crawlers
 │   └── quant/                     Mode B Java backend (cloview.bridge) + metered trial & ES256 unlock (cloview.licensing)
 ├── benchmarks/
 │   └── fitness-baseline/          the fitness app's frozen acceptance package (docs, oracles, fixtures, tools)

@@ -55,6 +55,21 @@
              (apply clojure {:extra-env extra-env} "-M:run-analytics-javafx" args)
              (apply clojure "-M:run-analytics-javafx" args)))}
 
+  fund:test
+  {:doc "Fund Signal Desk quant oracle, crawler parsers, multi-chart zoom & live Scicloj/R/Python parity -> verify/out/fund-jvm-tests.json"
+   :task (clojure "-M:fund-test" "--out" "verify/out/fund-jvm-tests.json")}
+
+  smoke:fund:javafx
+  {:doc "Off-screen JavaFX smoke of the Fund Signal & Multi-Chart Sync Desk -> verify/out/fund-jvm-smoke.json"
+   :task (clojure "-M:smoke-fund-javafx" "verify/out/fund-jvm-smoke.json")}
+
+  run:fund:javafx
+  {:doc "Fund Signal & Multi-Chart Sync Desk on JavaFX (interactive; supports --backend scicloj|r|python)"
+   :task (let [{:keys [extra-env args]} (x/extract-backend-opt *command-line-args*)]
+           (if (seq extra-env)
+             (apply clojure {:extra-env extra-env} "-M:run-fund-javafx" args)
+             (apply clojure "-M:run-fund-javafx" args)))}
+
   wpf:sync
   {:doc "Stage cloview-core's and the apps' .clj/.cljc/.cljr sources into target/clr-src"
    :task (x/wpf-sync!)}
@@ -110,6 +125,21 @@
   {:doc "Polyglot Analytics Workbench on WPF (interactive; supports --backend r|scicloj|python + CloViewHost args)"
    :depends [wpf:build]
    :task (apply x/wpf-run-analytics! *command-line-args*)}
+
+  fund:test:clr
+  {:doc "Fund Signal Desk quant oracle, crawler parsers, multi-chart zoom & live Scicloj/R/Python parity on ClojureCLR -> verify/out/fund-clr-tests.json"
+   :depends [wpf:build]
+   :task (x/wpf-run! "--ns" "fund.wpf.main" "--run-tests" "--out" "verify/out/fund-clr-tests.json")}
+
+  smoke:fund:wpf
+  {:doc "Off-screen WPF smoke of the Fund Signal & Multi-Chart Sync Desk -> verify/out/fund-clr-wpf-smoke.json"
+   :depends [wpf:build]
+   :task (x/wpf-run! "--ns" "fund.wpf.main" "--headless-smoke" "--out" "verify/out/fund-clr-wpf-smoke.json")}
+
+  run:fund:wpf
+  {:doc "Fund Signal & Multi-Chart Sync Desk on WPF (interactive; supports --backend scicloj|r|python + CloViewHost args)"
+   :depends [wpf:build]
+   :task (apply x/wpf-run-fund! *command-line-args*)}
 
   flutter:check
   {:doc "Check that Flutter >= 3.35 is on PATH (ClojureDart 0.9.20261002 requirement)"

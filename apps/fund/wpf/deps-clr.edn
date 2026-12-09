@@ -1,0 +1,8 @@
+;; Fund Signal & Multi-Chart Sync Desk on WPF (ClojureCLR). Run via CloViewHost.exe with --ns fund.wpf.main:
+;;   bb run:fund:wpf       ; stage + build + interactive window (--backend scicloj|r|python)
+;;   bb smoke:fund:wpf     ; off-screen WPF smoke -> verify/out/fund-clr-wpf-smoke.json
+;;   bb fund:test:clr      ; shared + live 3-backend subprocess parity tests on ClojureCLR
+{:paths ["src"]
+ :deps {cloview/wpf {:local/root "../../../../cloview-core/modules/wpf"}
+        cloview/verify {:local/root "../../../../cloview-core/verify"}
+        fund/shared {:local/root "../shared"}}}
