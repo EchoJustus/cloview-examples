@@ -5,7 +5,7 @@
  :deps {org.clojure/clojure {:mvn/version "1.12.6"}
         cloview/javafx {:local/root "../../../../cloview-core/modules/javafx"}
         fund/shared {:local/root "../shared"}}
- :aliases {:run {:jvm-opts ["-Dcloview.app.dir=.."]
+ :aliases {:run {:jvm-opts ["-Djavafx.animation.pulse=120" "-Dcloview.app.dir=.."]
                  :main-opts ["-m" "fund.javafx.main"]}
            :smoke {:extra-deps {cloview/verify {:local/root "../../../../cloview-core/verify"}}
                    :main-opts ["-m" "fund.javafx.smoke" "../../../verify/out/fund-jvm-smoke.json"]}

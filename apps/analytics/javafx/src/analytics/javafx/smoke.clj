@@ -30,7 +30,7 @@
            [javafx.application Platform]
            [javafx.scene Node Parent]
            [javafx.scene.control ButtonBase Label ScrollPane Slider SplitPane Tab TabPane]
-           [javafx.scene.layout StackPane]
+           [javafx.scene.layout BackgroundFill Region StackPane]
            [javafx.stage Stage]
            [javax.imageio ImageIO]))
 
@@ -225,9 +225,18 @@
         (report/check! rep "theme/dark" :dark (:theme-mode (st/db store)))
         (let [dark-pal (core-theme/palette :fluent :dark)
               expected-fill (javafx.scene.paint.Color/web ^String (:bg-canvas dark-pal))
+              expected-btn-bg (javafx.scene.paint.Color/web ^String (:bg-surface dark-pal))
               actual-fill (on-fx #(.getFill (.getScene stage)))
               dark-sheets (on-fx #(vec (.getStylesheets (.getScene stage))))
-              btn-style (str/lower-case (str (on-fx #(.getStyle (lookup stage "toggle-theme")))))]
+              {:keys [blank-inline? btn-fill]}
+              (on-fx #(let [root (.getRoot (.getScene stage))
+                            _ (.applyCss root)
+                            ^Region btn (lookup stage "toggle-theme")
+                            _ (.applyCss btn)
+                            fills (some-> (.getBackground btn) .getFills)]
+                        {:blank-inline? (str/blank? (str (.getStyle btn)))
+                         :btn-fill (when (and fills (pos? (.size fills)))
+                                     (.getFill ^BackgroundFill (.get fills 0)))}))]
           (report/check! rep "theme/dark-scene-fill" expected-fill actual-fill)
           (report/check! rep "theme/dark-scene-fill-not-white"
                          true
@@ -236,10 +245,11 @@
                          [true [(jfx-theme/stylesheet-uri :fluent :dark)]]
                          [(not= light-sheets dark-sheets) dark-sheets])
           (report/check! rep "theme/dark-secondary-button-surface"
-                         [true false]
-                         [(str/includes? btn-style (str/lower-case (:bg-surface dark-pal)))
-                          (or (str/includes? btn-style "#ffffff")
-                              (str/includes? btn-style "rgb(255"))])))
+                         [true expected-btn-bg true]
+                         [blank-inline?
+                          btn-fill
+                          (and (some? btn-fill)
+                               (not= javafx.scene.paint.Color/WHITE btn-fill))])))
       (press! stage "toggle-theme")
       (report/check! rep "theme/light" :light (:theme-mode (st/db store)))
 

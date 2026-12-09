@@ -32,7 +32,7 @@
            [javafx.application Platform]
            [javafx.scene Node Parent]
            [javafx.scene.control ButtonBase Label ScrollPane Slider SplitPane Tab TabPane]
-           [javafx.scene.layout StackPane]
+           [javafx.scene.layout BackgroundFill Region StackPane]
            [javafx.stage Stage]
            [javax.imageio ImageIO]))
 
@@ -162,7 +162,7 @@
         {:keys [mounted]} (jvm/start! {:store store
                                        :view core/root
                                        :title "fund smoke"
-                                       :width 1320
+                                       :width 1380
                                        :height 900
                                        :design :modern
                                        :showing false
@@ -205,6 +205,8 @@
       (report/check! rep "kpi/window-ret-present" true (str/ends-with? (str (text-of stage "kpi-window-ret")) "%"))
       (report/check! rep "kpi/max-dd-present" true (str/ends-with? (str (text-of stage "kpi-max-dd")) "%"))
       (report/check! rep "kpi/signals-present" true (str/includes? (str (text-of stage "kpi-signals")) "LOW /"))
+      (report/check! rep "tier1/signal-telemetry-side-panel" true
+                     (on-fx #(some? (lookup stage "tier1-signal-telemetry"))))
 
       ;; 2. Synchronized 2026-01-01..2026-06-30 X-axis zoom across ALL 3 Tier 1 charts + zoom-all reset
       (let [^StackPane nav-sp (on-fx #(lookup stage "plot-fund-nav"))
@@ -275,14 +277,30 @@
         (report/check! rep "theme/dark" :dark (:theme-mode (st/db store)))
         (let [dark-pal (core-theme/palette :modern :dark)
               expected-fill (javafx.scene.paint.Color/web ^String (:bg-canvas dark-pal))
+              expected-btn-bg (javafx.scene.paint.Color/web "#21262D")
               actual-fill (on-fx #(.getFill (.getScene stage)))
-              dark-sheets (on-fx #(vec (.getStylesheets (.getScene stage))))]
+              dark-sheets (on-fx #(vec (.getStylesheets (.getScene stage))))
+              {:keys [blank-inline? btn-fill]}
+              (on-fx #(let [root (.getRoot (.getScene stage))
+                            _ (.applyCss root)
+                            ^Region btn (lookup stage "toggle-theme")
+                            _ (.applyCss btn)
+                            fills (some-> (.getBackground btn) .getFills)]
+                        {:blank-inline? (str/blank? (str (.getStyle btn)))
+                         :btn-fill (when (and fills (pos? (.size fills)))
+                                     (.getFill ^BackgroundFill (.get fills 0)))}))]
           (report/check! rep "theme/dark-scene-fill" expected-fill actual-fill)
           (report/check! rep "theme/dark-scene-fill-not-white" true
                          (not= javafx.scene.paint.Color/WHITE actual-fill))
           (report/check! rep "theme/dark-stylesheet-switched"
                          [true [(jfx-theme/stylesheet-uri :modern :dark)]]
-                         [(not= light-sheets dark-sheets) dark-sheets])))
+                         [(not= light-sheets dark-sheets) dark-sheets])
+          (report/check! rep "theme/dark-secondary-button-surface"
+                         [true expected-btn-bg true]
+                         [blank-inline?
+                          btn-fill
+                          (and (some? btn-fill)
+                               (not= javafx.scene.paint.Color/WHITE btn-fill))])))
       (press! stage "toggle-theme")
       (report/check! rep "theme/light" :light (:theme-mode (st/db store)))
 

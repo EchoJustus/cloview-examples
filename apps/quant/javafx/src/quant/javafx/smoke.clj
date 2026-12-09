@@ -20,6 +20,7 @@
   (:import [javafx.application Platform]
            [javafx.scene Node Parent]
            [javafx.scene.control ButtonBase Label ScrollPane SplitPane Tab TabPane TextField]
+           [javafx.scene.layout BackgroundFill Region]
            [javafx.scene.paint Color]
            [javafx.stage Stage Window]))
 
@@ -154,19 +155,28 @@
         (press! stage "toggle-theme")
         (let [dark-pal (core-theme/palette :modern :dark)
               expected-fill (Color/web ^String (:bg-canvas dark-pal))
+              expected-btn-bg (Color/web "#21262D")
               actual-fill (on-fx #(.getFill (.getScene stage)))
               dark-sheets (on-fx #(vec (.getStylesheets (.getScene stage))))
-              btn-style (str/lower-case (str (on-fx #(.getStyle (lookup stage "toggle-theme")))))]
+              {:keys [blank-inline? btn-fill]}
+              (on-fx #(let [root (.getRoot (.getScene stage))
+                            _ (.applyCss root)
+                            ^Region btn (lookup stage "toggle-theme")
+                            _ (.applyCss btn)
+                            fills (some-> (.getBackground btn) .getFills)]
+                        {:blank-inline? (str/blank? (str (.getStyle btn)))
+                         :btn-fill (when (and fills (pos? (.size fills)))
+                                     (.getFill ^BackgroundFill (.get fills 0)))}))]
           (report/check! rep "theme/dark-mode" :dark (:theme-mode (st/db store)))
           (report/check! rep "theme/dark-scene-fill" expected-fill actual-fill)
           (report/check! rep "theme/dark-stylesheet-switched"
                          [true [(jfx-theme/stylesheet-uri :modern :dark)]]
                          [(not= light-sheets dark-sheets) dark-sheets])
           (report/check! rep "theme/dark-secondary-button-surface"
-                         [true false]
-                         [(str/includes? btn-style "#21262d")
-                          (or (str/includes? btn-style "#ffffff")
-                              (str/includes? btn-style "rgb(255"))]))
+                         [true expected-btn-bg true]
+                         [blank-inline?
+                          btn-fill
+                          (and (some? btn-fill) (not= Color/WHITE btn-fill))]))
         (press! stage "toggle-theme")
         (report/check! rep "theme/light-restored" :light (:theme-mode (st/db store))))
 

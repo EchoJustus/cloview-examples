@@ -38,6 +38,7 @@
   :run-fitness-javafx {:extra-paths ["apps/fitness/javafx/src"]
                        :extra-deps {cloview/javafx {:local/root "../cloview-core/modules/javafx"}
                                     fitness/shared {:local/root "apps/fitness/shared"}}
+                       :jvm-opts ["-Djavafx.animation.pulse=120"]
                        :main-opts ["-m" "fitness.javafx.main"]}
 
   :quant-test {:extra-paths ["apps/quant/shared/test"]
@@ -54,6 +55,7 @@
   :run-quant-javafx {:extra-paths ["apps/quant/javafx/src"]
                      :extra-deps {cloview/javafx {:local/root "../cloview-core/modules/javafx"}
                                   quant/shared {:local/root "apps/quant/shared"}}
+                     :jvm-opts ["-Djavafx.animation.pulse=120"]
                      :main-opts ["-m" "quant.javafx.main"]}
 
   :analytics-test {:extra-paths ["apps/analytics/shared/test"]
@@ -70,6 +72,7 @@
   :run-analytics-javafx {:extra-paths ["apps/analytics/javafx/src"]
                          :extra-deps {cloview/javafx {:local/root "../cloview-core/modules/javafx"}
                                       analytics/shared {:local/root "apps/analytics/shared"}}
+                         :jvm-opts ["-Djavafx.animation.pulse=120"]
                          :main-opts ["-m" "analytics.javafx.main"]}
 
   :fund-test {:extra-paths ["apps/fund/shared/test"]
@@ -86,6 +89,7 @@
   :run-fund-javafx {:extra-paths ["apps/fund/javafx/src"]
                     :extra-deps {cloview/javafx {:local/root "../cloview-core/modules/javafx"}
                                  fund/shared {:local/root "apps/fund/shared"}}
+                    :jvm-opts ["-Djavafx.animation.pulse=120"]
                     :main-opts ["-m" "fund.javafx.main"]}
 
   ;; cloview-core's static check, run on apps/ (the core's files only feed its index)

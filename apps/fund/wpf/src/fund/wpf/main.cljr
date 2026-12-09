@@ -64,7 +64,7 @@
         m (app-clr/start! {:store core/store
                            :view core/root
                            :title "Fund Signal & Multi-Chart Sync Desk - WPF"
-                           :width 1320
+                           :width 1380
                            :height 900
                            :design :modern
                            :app-id "fund"})]
@@ -184,7 +184,7 @@
         {:keys [window rctx unmount!]} (app-clr/mount! {:store store
                                                         :view core/root
                                                         :title "fund wpf smoke"
-                                                        :width 1320
+                                                        :width 1380
                                                         :height 900
                                                         :design :modern
                                                         :offscreen? true})]
@@ -205,6 +205,7 @@
       (report/check! rep "kpi/window-ret-present" true (str/ends-with? (str (text-of rctx "kpi-window-ret")) "%"))
       (report/check! rep "kpi/max-dd-present" true (str/ends-with? (str (text-of rctx "kpi-max-dd")) "%"))
       (report/check! rep "kpi/signals-present" true (str/includes? (str (text-of rctx "kpi-signals")) "LOW /"))
+      (report/check! rep "tier1/signal-telemetry-side-panel" true (some? (by-id rctx "tier1-signal-telemetry")))
 
       ;; 2. Synchronized 2026-01-01..2026-06-30 X-axis zoom across ALL 3 Tier 1 charts + zoom-all reset
       (let [nav-el (by-id rctx "plot-fund-nav")

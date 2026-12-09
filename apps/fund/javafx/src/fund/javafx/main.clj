@@ -38,7 +38,7 @@
         result (jvm/start! (merge {:store core/store
                                    :view core/root
                                    :title "Fund Signal & Multi-Chart Sync Desk - JavaFX"
-                                   :width 1320
+                                   :width 1380
                                    :height 900
                                    :design :modern
                                    :app-id "fund"}

@@ -20,6 +20,7 @@
             [cloview.bridge.plot :as plot]
             [cloview.bridge.plot-r :as plot-r]
             [cloview.core.components :as comps]
+            [cloview.core.memo :as memo]
             [cloview.core.plot :as cplot]
             [cloview.core.store :as st]
             [cloview.core.text :as text]
@@ -688,193 +689,189 @@
     (:crashed) :danger
     :neutral))
 
-(defn- selection-summary-text [db]
-  (let [ds (get datasets (:dataset db) (:saas datasets))
-        all-n (count (:cohorts ds))
-        sel (:selected-cohorts db)
-        src (:selection-source db)]
+(defn- selection-summary-text [cur-ds sel src]
+  (let [ds (get datasets cur-ds (:saas datasets))
+        all-n (count (:cohorts ds))]
     (if (seq sel)
       (str "Selected " (count sel) " of " all-n " cohorts (" (str/join ", " sel) ")"
            (when src (str " via " (name src))))
       (str "All " all-n " cohorts active. Brush bars in Tier 1 or select bars in Tier 2 to filter KPIs and refit the trend."))))
 
-(defn- top-header [db p]
-  (let [design (:design db :fluent)
-        mode (:theme-mode db :light)
-        active-b (:active-backend db :r)
-        bmeta (get backend-catalog active-b (:r backend-catalog))
-        bstatus (get-in db [:backends active-b :status] :idle)]
-    [:cloview/header-bar
-     {:design design
-      :theme p
-      :test-id "analytics-header"
-      :leading
-      [[:ui/text {:key :brand
-                  :test-id "analytics-title"
-                  :text "Polyglot Analytics Workbench"
-                  :style (assoc (theme/text-style p :heading) :font-weight :bold)}]
-       [:cloview/badge {:key :engine-badge
-                        :test-id "active-backend-badge"
-                        :tone :accent
-                        :design design
-                        :theme p
-                        :text (:badge bmeta)}]
-       [:cloview/badge {:key :status-badge
-                        :test-id "backend-status"
-                        :tone (status-tone bstatus)
-                        :design design
-                        :theme p
-                        :text (str "Worker: " (name bstatus))}]]
-      :center
-      [:ui/row {:gap 6 :align :center}
-       [:ui/text {:text "Engine:" :style (theme/text-style p :label)}]
-       (for [bid backend-order
-             :let [entry (get backend-catalog bid)
-                   active? (= bid active-b)]]
-         [:ui/button {:key bid
-                      :test-id (str "backend-select-" (name bid))
-                      :label (:label entry)
-                      :design design
-                      :variant (if active? :primary :secondary)
-                      :on-press [:analytics/select-backend bid]}])]
-      :trailing
-      [[:ui/row {:key :design-row :gap 4 :align :center}
-        (for [[did dlabel] [[:fluent "Fluent"] [:gnome "GNOME"] [:modern "Modern"]]
-              :let [active? (= did design)]]
-          [:ui/button {:key did
-                       :test-id (str "design-" (name did))
-                       :label dlabel
-                       :design design
-                       :variant (if active? :primary :secondary)
-                       :on-press [:analytics/set-design did]}])]
-       [:ui/button {:key :theme-btn
-                    :test-id "toggle-theme"
-                    :label (if (= :dark mode) "Light Mode" "Dark Mode")
-                    :design design
-                    :variant :secondary
-                    :on-press [:analytics/toggle-theme]}]]}]))
-
-(defn- control-rail [db p kpis]
-  (let [design (:design db :fluent)
-        cur-ds (:dataset db :saas)
-        gain (clamp-gain (:gain db 100))
-        has-sel? (boolean (seq (:selected-cohorts db)))
-        coverage (/ (double (:active-count kpis))
-                    (double (max 1 (:total-count kpis))))
-        active-b (:active-backend db :r)
-        bmeta (get backend-catalog active-b (:r backend-catalog))]
-    [:ui/scroll {:direction :vertical
-                 :test-id "analytics-rail-scroll"
-                 :style {:background (:bg-canvas p)}}
-     [:ui/column {:gap 12 :style {:padding 12 :background (:bg-canvas p)}}
-      [:cloview/card {:title "Dataset Preset"
-                      :subtitle "6 cohorts x 12 longitudinal observations"
-                      :design design
-                      :theme p
-                      :gap 8}
-       [:ui/column {:gap 6}
-        (for [ds-id dataset-order
-              :let [ds (get datasets ds-id)
-                    active? (= ds-id cur-ds)]]
-          [:ui/button {:key ds-id
-                       :test-id (:button-id ds)
-                       :label (:label ds)
-                       :design design
-                       :variant (if active? :primary :secondary)
-                       :on-press [:analytics/select-dataset ds-id]}])]]
-
-      [:cloview/card {:title "Signal Gain & Coverage"
-                      :subtitle "Coalesced live re-render across active worker"
-                      :design design
-                      :theme p
-                      :gap 8}
-       [:ui/row {:gap 8 :align :center}
-        [:ui/text {:text "Growth Gain" :style (theme/text-style p :label)}]
-        [:ui/spacer]
-        [:ui/text {:test-id "gain-value"
-                   :text (str gain "%")
-                   :style (assoc (theme/text-style p :body) :font-weight :bold)}]]
-       [:ui/slider {:test-id "gain-slider"
-                    :min 50
-                    :max 180
-                    :step 10
-                    :value gain
-                    :on-change [:analytics/set-gain]}]
-       [:ui/divider {}]
-       [:ui/row {:gap 8 :align :center}
-        [:ui/text {:text "Cohort Coverage" :style (theme/text-style p :caption)}]
-        [:ui/spacer]
-        [:ui/text {:text (:cohorts-text kpis) :style (theme/text-style p :caption)}]]
-       [:ui/progress {:test-id "cohort-coverage-progress"
-                      :value coverage}]]
-
-      [:cloview/card {:title "Brush & Widget Filter"
-                      :subtitle (:engine-detail bmeta)
-                      :design design
-                      :theme p
-                      :gap 8}
-       [:cloview/callout {:test-id "selection-summary"
-                          :tone (if has-sel? :accent :neutral)
+(def ^:private top-header*
+  (memo/memo-view
+   (fn [design mode active-b bstatus]
+     (let [p (theme/palette design mode)
+           bmeta (get backend-catalog active-b (:r backend-catalog))]
+       [:cloview/header-bar
+        {:design design
+         :theme p
+         :test-id "analytics-header"
+         :leading
+         [[:ui/text {:key :brand
+                     :test-id "analytics-title"
+                     :text "Polyglot Analytics Workbench"
+                     :style (assoc (theme/text-style p :heading) :font-weight :bold)}]
+          [:cloview/badge {:key :engine-badge
+                           :test-id "active-backend-badge"
+                           :tone :accent
+                           :design design
+                           :theme p
+                           :text (:badge bmeta)}]
+          [:cloview/badge {:key :status-badge
+                           :test-id "backend-status"
+                           :tone (status-tone bstatus)
+                           :design design
+                           :theme p
+                           :text (str "Worker: " (name bstatus))}]]
+         :center
+         [:ui/row {:gap 6 :align :center}
+          [:ui/text {:text "Engine:" :style (theme/text-style p :label)}]
+          (for [bid backend-order
+                :let [entry (get backend-catalog bid)
+                      active? (= bid active-b)]]
+            [:ui/button {:key bid
+                         :test-id (str "backend-select-" (name bid))
+                         :label (:label entry)
+                         :design design
+                         :variant (if active? :primary :secondary)
+                         :on-press [:analytics/select-backend bid]}])]
+         :trailing
+         [[:ui/row {:key :design-row :gap 4 :align :center}
+           (for [[did dlabel] [[:fluent "Fluent"] [:gnome "GNOME"] [:modern "Modern"]]
+                 :let [active? (= did design)]]
+             [:ui/button {:key did
+                          :test-id (str "design-" (name did))
+                          :label dlabel
                           :design design
-                          :theme p
-                          :title (if has-sel? "Filtered Subset" "Full Cohort Scope")
-                          :text (selection-summary-text db)}]
-       [:ui/button {:test-id "clear-selection"
-                    :label "Clear Selection"
-                    :design design
-                    :variant :secondary
-                    :disabled? (not has-sel?)
-                    :on-press [:analytics/clear-selection]}]]]]))
+                          :variant (if active? :primary :secondary)
+                          :on-press [:analytics/set-design did]}])]
+          [:ui/button {:key :theme-btn
+                       :test-id "toggle-theme"
+                       :label (if (= :dark mode) "Light Mode" "Dark Mode")
+                       :design design
+                       :variant :secondary
+                       :on-press [:analytics/toggle-theme]}]]}]))))
 
-(defn- analytics-canvas [db p kpis]
-  (let [design (:design db :fluent)
-        mode (:theme-mode db :light)
-        has-sel? (boolean (seq (:selected-cohorts db)))]
-    [:ui/column {:gap 12 :style {:padding 12 :background (:bg-canvas p)}}
-     [:ui/wrap {:gap 12 :run-gap 10 :test-id "analytics-kpi-row"}
-      [:cloview/stat-card {:key :kpi-cohorts
-                           :test-id "kpi-cohorts"
-                           :label "Active Cohorts"
-                           :value (:cohorts-text kpis)
-                           :hint (if has-sel? "Filtered subset" "All cohorts included")
-                           :tone (if has-sel? :accent :neutral)
-                           :design design
-                           :theme p
-                           :style {:min-width 155}}]
-      [:cloview/stat-card {:key :kpi-total
-                           :test-id "kpi-total"
-                           :label "Filtered Total"
-                           :value (:total-text kpis)
-                           :hint "Terminal step sum"
-                           :tone :neutral
-                           :design design
-                           :theme p
-                           :style {:min-width 165}}]
-      [:cloview/stat-card {:key :kpi-mean
-                           :test-id "kpi-mean"
-                           :label "Cohort Mean"
-                           :value (:mean-text kpis)
-                           :hint "Average per active cohort"
-                           :tone :neutral
-                           :design design
-                           :theme p
-                           :style {:min-width 165}}]
-      [:cloview/stat-card {:key :kpi-slope
-                           :test-id "kpi-slope"
-                           :label "Trend Growth"
-                           :value (:slope-text kpis)
-                           :hint "OLS linear regression slope"
-                           :tone :success
-                           :design design
-                           :theme p
-                           :style {:min-width 165}}]]
+(def ^:private control-rail*
+  (memo/memo-view
+   (fn [design mode cur-ds raw-gain selected-cohorts selection-source active-b kpis]
+     (let [p (theme/palette design mode)
+           gain (clamp-gain raw-gain)
+           has-sel? (boolean (seq selected-cohorts))
+           coverage (/ (double (:active-count kpis))
+                       (double (max 1 (:total-count kpis))))
+           bmeta (get backend-catalog active-b (:r backend-catalog))]
+       [:ui/scroll {:direction :vertical
+                    :test-id "analytics-rail-scroll"
+                    :style {:background (:bg-canvas p)}}
+        [:ui/column {:gap 12 :style {:padding 12 :background (:bg-canvas p)}}
+         [:cloview/card {:title "Dataset Preset"
+                         :subtitle "6 cohorts x 12 longitudinal observations"
+                         :design design
+                         :theme p
+                         :gap 8}
+          [:ui/column {:gap 6}
+           (for [ds-id dataset-order
+                 :let [ds (get datasets ds-id)
+                       active? (= ds-id cur-ds)]]
+             [:ui/button {:key ds-id
+                          :test-id (:button-id ds)
+                          :label (:label ds)
+                          :design design
+                          :variant (if active? :primary :secondary)
+                          :on-press [:analytics/select-dataset ds-id]}])]]
 
-     [:ui/tabs {:test-id "analytics-tabs"
-                :selected (:tab db :native-canvas)
-                :on-select [:analytics/set-tab]}
-      [:ui/tab {:id :native-canvas
-                :label "Tier 1: Native Interactive Canvas"
-                :test-id "tab-native-canvas"}
+         [:cloview/card {:title "Signal Gain & Coverage"
+                         :subtitle "Coalesced live re-render across active worker"
+                         :design design
+                         :theme p
+                         :gap 8}
+          [:ui/row {:gap 8 :align :center}
+           [:ui/text {:text "Growth Gain" :style (theme/text-style p :label)}]
+           [:ui/spacer]
+           [:ui/text {:test-id "gain-value"
+                      :text (str gain "%")
+                      :style (assoc (theme/text-style p :body) :font-weight :bold)}]]
+          [:ui/slider {:test-id "gain-slider"
+                       :min 50
+                       :max 180
+                       :step 10
+                       :value gain
+                       :on-change [:analytics/set-gain]}]
+          [:ui/divider {}]
+          [:ui/row {:gap 8 :align :center}
+           [:ui/text {:text "Cohort Coverage" :style (theme/text-style p :caption)}]
+           [:ui/spacer]
+           [:ui/text {:text (:cohorts-text kpis) :style (theme/text-style p :caption)}]]
+          [:ui/progress {:test-id "cohort-coverage-progress"
+                         :value coverage}]]
+
+         [:cloview/card {:title "Brush & Widget Filter"
+                         :subtitle (:engine-detail bmeta)
+                         :design design
+                         :theme p
+                         :gap 8}
+          [:cloview/callout {:test-id "selection-summary"
+                             :tone (if has-sel? :accent :neutral)
+                             :design design
+                             :theme p
+                             :title (if has-sel? "Filtered Subset" "Full Cohort Scope")
+                             :text (selection-summary-text cur-ds selected-cohorts selection-source)}]
+          [:ui/button {:test-id "clear-selection"
+                       :label "Clear Selection"
+                       :design design
+                       :variant :secondary
+                       :disabled? (not has-sel?)
+                       :on-press [:analytics/clear-selection]}]]]]))))
+
+(def ^:private kpi-row*
+  (memo/memo-view
+   (fn [design mode has-sel? kpis]
+     (let [p (theme/palette design mode)]
+       [:ui/wrap {:gap 12 :run-gap 10 :test-id "analytics-kpi-row"}
+        [:cloview/stat-card {:key :kpi-cohorts
+                             :test-id "kpi-cohorts"
+                             :label "Active Cohorts"
+                             :value (:cohorts-text kpis)
+                             :hint (if has-sel? "Filtered subset" "All cohorts included")
+                             :tone (if has-sel? :accent :neutral)
+                             :design design
+                             :theme p
+                             :style {:min-width 155}}]
+        [:cloview/stat-card {:key :kpi-total
+                             :test-id "kpi-total"
+                             :label "Filtered Total"
+                             :value (:total-text kpis)
+                             :hint "Terminal step sum"
+                             :tone :neutral
+                             :design design
+                             :theme p
+                             :style {:min-width 165}}]
+        [:cloview/stat-card {:key :kpi-mean
+                             :test-id "kpi-mean"
+                             :label "Cohort Mean"
+                             :value (:mean-text kpis)
+                             :hint "Average per active cohort"
+                             :tone :neutral
+                             :design design
+                             :theme p
+                             :style {:min-width 165}}]
+        [:cloview/stat-card {:key :kpi-slope
+                             :test-id "kpi-slope"
+                             :label "Trend Growth"
+                             :value (:slope-text kpis)
+                             :hint "OLS linear regression slope"
+                             :tone :success
+                             :design design
+                             :theme p
+                             :style {:min-width 165}}]]))))
+
+(def ^:private tier1-canvas-tab*
+  (memo/memo-view
+   (fn [design mode bars-slot trend-slot brush-sel]
+     (let [p (theme/palette design mode)
+           plots-db {:cloview/plots {:cohort-bars bars-slot
+                                     :trend-fit trend-slot}}]
        [:ui/scroll {:direction :vertical :style {:background (:bg-canvas p)}}
         [:ui/column {:gap 12 :style {:padding 8 :background (:bg-canvas p)}}
          [:cloview/card {:title "Cohort Output (Drag to Brush X-Range or Click Bar)"
@@ -883,12 +880,12 @@
                          :theme p
                          :gap 8}
           (plot/interactive-plot-view
-           db
+           plots-db
            :cohort-bars
            {:test-id "plot-cohort-bars"
             :style {:background (:bg-surface p)}
             :brush :x
-            :selection (:brush-selection db)
+            :selection brush-sel
             :design design
             :theme mode
             :on-brush [:analytics/on-brush]
@@ -900,18 +897,20 @@
                          :theme p
                          :gap 8}
           (plot/interactive-plot-view
-           db
+           plots-db
            :trend-fit
            {:test-id "plot-trend-fit"
             :style {:background (:bg-surface p)}
             :brush :none
             :design design
             :theme mode
-            :empty-text "Waiting for active engine to render trend_fit..."})]]]]
+            :empty-text "Waiting for active engine to render trend_fit..."})]]]))))
 
-      [:ui/tab {:id :webview-widget
-                :label "Tier 2: WebView Widget Bridge"
-                :test-id "tab-webview-widget"}
+(def ^:private tier2-widget-tab*
+  (memo/memo-view
+   (fn [design mode widget-slot widget-bridge-data]
+     (let [p (theme/palette design mode)
+           widgets-db {:cloview/widgets {:cohort-widget widget-slot}}]
        [:ui/scroll {:direction :vertical :style {:background (:bg-canvas p)}}
         [:ui/column {:gap 12 :style {:padding 8 :background (:bg-canvas p)}}
          [:cloview/card {:title "Interactive HTML/JS Widget Island (window.cloview Bridge)"
@@ -920,25 +919,62 @@
                          :theme p
                          :gap 8}
           (plot/widget-view
-           db
+           widgets-db
            :cohort-widget
            {:test-id "widget-cohort"
             :style {:background (:bg-surface p)}
-            :bridge-data (:widget-bridge-data db)
+            :bridge-data widget-bridge-data
             :on-message [:analytics/on-widget-message]
-            :empty-text "Waiting for active engine to render cohort_interactive..."})]]]]]]))
+            :empty-text "Waiting for active engine to render cohort_interactive..."})]]]))))
+
+(defn- analytics-canvas [db p kpis]
+  (let [design (:design db :fluent)
+        mode (:theme-mode db :light)
+        has-sel? (boolean (seq (:selected-cohorts db)))]
+    [:ui/column {:gap 12 :style {:padding 12 :background (:bg-canvas p)}}
+     (kpi-row* design mode has-sel? kpis)
+     [:ui/tabs {:test-id "analytics-tabs"
+                :selected (:tab db :native-canvas)
+                :on-select [:analytics/set-tab]}
+      [:ui/tab {:id :native-canvas
+                :label "Tier 1: Native Interactive Canvas"
+                :test-id "tab-native-canvas"}
+       (tier1-canvas-tab* design
+                          mode
+                          (plot/plot-state db :cohort-bars)
+                          (plot/plot-state db :trend-fit)
+                          (:brush-selection db))]
+
+      [:ui/tab {:id :webview-widget
+                :label "Tier 2: WebView Widget Bridge"
+                :test-id "tab-webview-widget"}
+       (tier2-widget-tab* design
+                          mode
+                          (plot/widget-state db :cohort-widget)
+                          (:widget-bridge-data db))]]]))
 
 (defn root
   "Root declarative view (`db -> hiccup`) for the Polyglot Analytics Workbench."
   [db]
-  (let [p (theme/palette (:design db :fluent) (:theme-mode db :light))
-        kpis (compute-kpis db)]
+  (let [design (:design db :fluent)
+        mode (:theme-mode db :light)
+        p (theme/palette design mode)
+        kpis (compute-kpis db)
+        active-b (:active-backend db :r)
+        bstatus (get-in db [:backends active-b :status] :idle)]
     [:ui/column {:gap 0
                  :test-id "analytics-root"
                  :style {:background (:bg-canvas p)}}
-     (top-header db p)
+     (top-header* design mode active-b bstatus)
      [:ui/split-view {:test-id "analytics-split"
                       :ratio (:split-ratio db 0.28)
                       :on-resize [:analytics/set-split]}
-      (control-rail db p kpis)
+      (control-rail* design
+                     mode
+                     (:dataset db :saas)
+                     (:gain db 100)
+                     (:selected-cohorts db)
+                     (:selection-source db)
+                     active-b
+                     kpis)
       (analytics-canvas db p kpis)]]))

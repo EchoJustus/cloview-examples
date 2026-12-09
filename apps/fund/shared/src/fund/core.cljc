@@ -19,6 +19,7 @@
             [cloview.bridge.manifest :as manifest]
             [cloview.bridge.plot :as plot]
             [cloview.core.components :as comps]
+            [cloview.core.memo :as memo]
             [cloview.core.plot :as cplot]
             [cloview.core.store :as st]
             [cloview.core.text :as text]
@@ -144,10 +145,10 @@
    {:value "global-yahoo" :label "Global Yahoo Finance v8 (ETF/Fund)"}
    {:value "global-stooq" :label "Global Stooq Daily CSV (+ Fallback)"}])
 
-(def nav-plot-size {:width 760 :height 260})
-(def pct-plot-size {:width 760 :height 155})
-(def vol-plot-size {:width 760 :height 155})
-(def widget-3panel-size {:width 780 :height 540})
+(def nav-plot-size {:width 780 :height 245})
+(def pct-plot-size {:width 780 :height 145})
+(def vol-plot-size {:width 780 :height 145})
+(def widget-3panel-size {:width 920 :height 560})
 
 (defn active-fund-name [db]
   (let [code (:fund-code db "110011")]
@@ -499,7 +500,7 @@
    :design :modern
    :theme-mode :light
    :tab :tier1-synced
-   :split-ratio 0.27
+   :split-ratio 0.25
    :workspace-dir nil
    :fund-code "110011"
    :watchlist default-watchlist
@@ -961,135 +962,154 @@
     :crashed :danger
     :neutral))
 
-(defn- top-header [db p]
-  (let [design (:design db :modern)
-        mode (:theme-mode db :light)
-        active-b (:active-backend db :scicloj)
-        bmeta (get backend-catalog active-b (:scicloj backend-catalog))
-        bstatus (get-in db [:backends active-b :status] :idle)]
-    [:cloview/header-bar
-     {:design design
-      :theme p
-      :test-id "fund-header"
-      :leading
-      [[:ui/text {:key :brand
-                  :test-id "fund-title"
-                  :text "Fund Signal & Multi-Chart Sync Desk"
-                  :style (assoc (theme/text-style p :heading) :font-weight :bold)}]
-       [:cloview/badge {:key :fund-badge
-                        :test-id "active-fund-badge"
-                        :tone :neutral
-                        :design design
-                        :theme p
-                        :text (str "Fund: " (:fund-code db "110011"))}]
-       [:cloview/badge {:key :engine-badge
-                        :test-id "active-backend-badge"
-                        :tone :accent
-                        :design design
-                        :theme p
-                        :text (:badge bmeta)}]
-       [:cloview/badge {:key :status-badge
-                        :test-id "backend-status"
-                        :tone (status-tone bstatus)
-                        :design design
-                        :theme p
-                        :text (str "Worker: " (name bstatus))}]]
-      :center
-      [:ui/row {:gap 6 :align :center}
-       [:ui/text {:text "Engine:" :style (theme/text-style p :label)}]
-       (for [bid backend-order
-             :let [entry (get backend-catalog bid)
-                   active? (= bid active-b)]]
-         [:ui/button {:key bid
-                      :test-id (str "backend-select-" (name bid))
-                      :label (:label entry)
-                      :design design
-                      :variant (if active? :primary :secondary)
-                      :on-press [:fund/select-backend bid]}])]
-      :trailing
-      [[:ui/row {:key :design-row :gap 4 :align :center}
-        (for [[did dlabel] [[:fluent "Fluent"] [:gnome "GNOME"] [:modern "Modern"]]
-              :let [active? (= did design)]]
-          [:ui/button {:key did
-                       :test-id (str "design-" (name did))
-                       :label dlabel
+(def ^:private top-header*
+  (memo/memo-view
+   (fn [design mode fund-code active-b bstatus]
+     (let [p (theme/palette design mode)
+           bmeta (get backend-catalog active-b (:scicloj backend-catalog))]
+       [:cloview/header-bar
+        {:design design
+         :theme p
+         :test-id "fund-header"
+         :leading
+         [:ui/row {:gap 8 :align :center}
+          [:ui/text {:key :brand
+                     :test-id "fund-title"
+                     :text "Fund Signal & Multi-Chart Sync Desk"
+                     :style (assoc (theme/text-style p :subheading) :font-weight :bold)}]
+          [:cloview/badge {:key :fund-badge
+                           :test-id "active-fund-badge"
+                           :tone :neutral
+                           :design design
+                           :theme p
+                           :text (str "Fund: " fund-code)}]]
+         :center
+         [:ui/row {:gap 8 :align :center}
+          [:cloview/badge {:key :engine-badge
+                           :test-id "active-backend-badge"
+                           :tone :accent
+                           :design design
+                           :theme p
+                           :text (:badge bmeta)}]
+          [:ui/row {:key :engine-btns :gap 5 :align :center}
+           (for [bid backend-order
+                 :let [entry (get backend-catalog bid)
+                       active? (= bid active-b)]]
+             [:ui/button {:key bid
+                          :test-id (str "backend-select-" (name bid))
+                          :label (:label entry)
+                          :design design
+                          :variant (if active? :primary :secondary)
+                          :style {:padding [4 10]}
+                          :on-press [:fund/select-backend bid]}])]
+          [:cloview/badge {:key :status-badge
+                           :test-id "backend-status"
+                           :tone (status-tone bstatus)
+                           :design design
+                           :theme p
+                           :text (str "Worker: " (name bstatus))}]]
+         :trailing
+         [:ui/row {:gap 8 :align :center}
+          [:ui/row {:key :design-row :gap 5 :align :center}
+           (for [[did dlabel] [[:fluent "Fluent"] [:gnome "GNOME"] [:modern "Modern"]]
+                 :let [active? (= did design)]]
+             [:ui/button {:key did
+                          :test-id (str "design-" (name did))
+                          :label dlabel
+                          :design design
+                          :variant (if active? :primary :secondary)
+                          :style {:padding [4 10]}
+                          :on-press [:fund/set-design did]}])]
+          [:ui/button {:key :theme-btn
+                       :test-id "toggle-theme"
+                       :label (if (= :dark mode) "Light Mode" "Dark Mode")
                        :design design
-                       :variant (if active? :primary :secondary)
-                       :on-press [:fund/set-design did]}])]
-       [:ui/button {:key :theme-btn
-                    :test-id "toggle-theme"
-                    :label (if (= :dark mode) "Light Mode" "Dark Mode")
-                    :design design
-                    :variant :secondary
-                    :on-press [:fund/toggle-theme]}]]}]))
+                       :variant :secondary
+                       :on-press [:fund/toggle-theme]}]]}]))))
 
-(defn- zoom-range-bar [db p]
-  (let [design (:design db :modern)
-        ana (:analysis db)
-        fs (or (not-empty (:full_start ana)) (:full-start db))
-        fe (or (not-empty (:full_end ana)) (:full-end db))
-        zs (or (not-empty (:zoom-start db)) (not-empty (:zoom_start ana)) fs)
-        ze (or (not-empty (:zoom-end db)) (not-empty (:zoom_end ana)) fe)
-        days-n (:window_day_count ana (:row_count ana 0))
-        zoomed? (or (not (str/blank? (:zoom-start db)))
-                    (not (str/blank? (:zoom-end db))))
-        label-txt (if zoomed?
-                    (str "Synced X-Axis Window: " zs " to " ze " (" days-n " trading days)")
-                    (str "Full History: " fs " to " fe " (" (:row_count ana days-n) " trading days)"))]
-    [:ui/box {:style {:background (:bg-surface p)
-                      :border {:width 1 :color (:border-subtle p)}
-                      :padding [8 12]}}
-     [:ui/row {:gap 8 :align :center}
-      [:ui/text {:key :zlabel
-                 :test-id "zoom-range-label"
-                 :text label-txt
-                 :style (assoc (theme/text-style p :body) :font-weight :semibold)}]
-      [:ui/spacer {:key :zsp}]
-      (for [[pid tid lbl] [[:1m "zoom-1m" "1M"]
-                           [:3m "zoom-3m" "3M"]
-                           [:6m "zoom-6m" "6M"]
-                           [:ytd "zoom-ytd" "YTD"]
-                           [:1y "zoom-1y" "1Y"]]]
-        [:ui/button {:key pid
-                     :test-id tid
-                     :label lbl
-                     :design design
-                     :variant :secondary
-                     :on-press [:fund/zoom-preset pid]}])
-      [:ui/button {:key :zback
-                   :test-id "zoom-back"
-                   :label "Zoom Back"
-                   :design design
-                   :variant :secondary
-                   :disabled? (and (empty? (:zoom-stack db)) (not zoomed?))
-                   :on-press [:fund/zoom-back]}]
-      [:ui/button {:key :zall
-                   :test-id "zoom-all"
-                   :label "All (Reset)"
-                   :design design
-                   :variant :secondary
-                   :on-press [:fund/zoom-all]}]
-      [:ui/text-input {:key :zstart
-                       :test-id "input-zoom-start"
-                       :value (:input-zoom-start db "")
-                       :placeholder "YYYY-MM-DD"
-                       :style {:width 106}
-                       :on-change [:fund/set-zoom-start-input]
-                       :on-submit [:fund/apply-zoom-range]}]
-      [:ui/text {:key :zsep :text ".." :style (theme/text-style p :caption)}]
-      [:ui/text-input {:key :zend
-                       :test-id "input-zoom-end"
-                       :value (:input-zoom-end db "")
-                       :placeholder "YYYY-MM-DD"
-                       :style {:width 106}
-                       :on-change [:fund/set-zoom-end-input]
-                       :on-submit [:fund/apply-zoom-range]}]
-      [:ui/button {:key :zapply
-                   :test-id "apply-zoom-range"
-                   :label "Apply Range"
-                   :design design
-                   :variant :primary
-                   :on-press [:fund/apply-zoom-range]}]]]))
+(def ^:private zoom-range-bar*
+  (memo/memo-view
+   (fn [design mode ana full-start full-end zoom-start zoom-end zoom-stack-empty?
+        input-zoom-start input-zoom-end]
+     (let [p (theme/palette design mode)
+           fs (or (not-empty (:full_start ana)) full-start)
+           fe (or (not-empty (:full_end ana)) full-end)
+           zs (or (not-empty zoom-start) (not-empty (:zoom_start ana)) fs)
+           ze (or (not-empty zoom-end) (not-empty (:zoom_end ana)) fe)
+           days-n (:window_day_count ana (:row_count ana 0))
+           zoomed? (or (not (str/blank? (str zoom-start)))
+                       (not (str/blank? (str zoom-end))))
+           label-txt (if zoomed?
+                       (str "Synced X-Axis Window: " zs " to " ze " (" days-n " trading days)")
+                       (str "Full History: " fs " to " fe " (" (:row_count ana days-n) " trading days)"))]
+       [:ui/box {:style {:background (:bg-surface p)
+                         :border {:width 1 :color (:border-subtle p)}
+                         :radius 8
+                         :padding [10 14]}}
+        [:ui/column {:gap 8}
+         [:ui/row {:key :zrow1 :gap 8 :align :center}
+          [:ui/text {:key :zlabel
+                     :test-id "zoom-range-label"
+                     :text label-txt
+                     :wrap? true
+                     :style (assoc (theme/text-style p :body) :font-weight :semibold)}]
+          [:ui/spacer {:key :zsp}]
+          (for [[pid tid lbl] [[:1m "zoom-1m" "1M"]
+                               [:3m "zoom-3m" "3M"]
+                               [:6m "zoom-6m" "6M"]
+                               [:ytd "zoom-ytd" "YTD"]
+                               [:1y "zoom-1y" "1Y"]]]
+            [:ui/button {:key pid
+                         :test-id tid
+                         :label lbl
+                         :design design
+                         :variant :secondary
+                         :style {:padding [5 12]}
+                         :on-press [:fund/zoom-preset pid]}])
+          [:ui/button {:key :zback
+                       :test-id "zoom-back"
+                       :label "Zoom Back"
+                       :design design
+                       :variant :secondary
+                       :style {:padding [5 14]}
+                       :disabled? (and zoom-stack-empty? (not zoomed?))
+                       :on-press [:fund/zoom-back]}]
+          [:ui/button {:key :zall
+                       :test-id "zoom-all"
+                       :label "All (Reset)"
+                       :design design
+                       :variant :secondary
+                       :style {:padding [5 14]}
+                       :on-press [:fund/zoom-all]}]]
+         [:ui/wrap {:key :zrow2 :gap 8 :run-gap 6}
+          [:ui/text {:key :zcustom-lbl
+                     :text "Custom Date Window:"
+                     :style (assoc (theme/text-style p :caption) :font-weight :semibold)}]
+          [:ui/text-input {:key :zstart
+                           :test-id "input-zoom-start"
+                           :value (or input-zoom-start "")
+                           :placeholder "YYYY-MM-DD"
+                           :style {:width 122}
+                           :on-change [:fund/set-zoom-start-input]
+                           :on-submit [:fund/apply-zoom-range]}]
+          [:ui/text {:key :zsep :text "to" :style (theme/text-style p :caption)}]
+          [:ui/text-input {:key :zend
+                           :test-id "input-zoom-end"
+                           :value (or input-zoom-end "")
+                           :placeholder "YYYY-MM-DD"
+                           :style {:width 122}
+                           :on-change [:fund/set-zoom-end-input]
+                           :on-submit [:fund/apply-zoom-range]}]
+          [:ui/button {:key :zapply
+                       :test-id "apply-zoom-range"
+                       :label "Apply Range"
+                       :design design
+                       :variant :primary
+                       :style {:padding [5 16]}
+                       :on-press [:fund/apply-zoom-range]}]
+          [:ui/text {:key :ztip
+                     :text "Drag horizontally on any subplot below to zoom all 3 X-axes in lockstep"
+                     :style (theme/text-style p :caption)}]]]]))))
 
 (defn- param-slider-row [p test-id val-test-id label-str val-str lo hi step cur-val param-kw]
   [:ui/column {:key param-kw :gap 3}
@@ -1106,361 +1126,526 @@
                 :value cur-val
                 :on-change [:fund/set-param param-kw]}]])
 
-(defn- left-rail [db p]
-  (let [design (:design db :modern)
-        cur-code (:fund-code db "110011")
-        params (quant/normalize-params (:params db))
-        dstatus (:data-status db)]
-    [:ui/scroll {:direction :vertical
-                 :test-id "fund-rail-scroll"
-                 :style {:background (:bg-canvas p)}}
-     [:ui/column {:gap 10 :style {:padding 10 :background (:bg-canvas p)}}
-      ;; Card 1 — Watchlist & Dataset Switcher
-      [:cloview/card {:key :card-watchlist
-                      :title "Watchlist & Datasets"
-                      :subtitle "Seeded 520-day series + crawled/imported funds"
-                      :design design
-                      :theme p
-                      :gap 6}
-       [:ui/column {:gap 5}
-        (for [{:keys [code name]} (:watchlist db default-watchlist)
-              :let [active? (= code cur-code)]]
-          [:ui/button {:key code
-                       :test-id (str "fund-select-" code)
-                       :label (or name code)
+(def ^:private watchlist-card*
+  (memo/memo-view
+   (fn [design mode watchlist cur-code]
+     (let [p (theme/palette design mode)]
+       [:cloview/card {:key :card-watchlist
+                       :title "Watchlist & Datasets"
+                       :subtitle "Seeded 520-day series + crawled/imported funds"
                        :design design
-                       :variant (if active? :primary :secondary)
-                       :on-press [:fund/select-fund code]}])]]
+                       :theme p
+                       :gap 6}
+        [:ui/column {:gap 5}
+         (for [{:keys [code name]} (or watchlist default-watchlist)
+               :let [active? (= code cur-code)]]
+           [:ui/button {:key code
+                        :test-id (str "fund-select-" code)
+                        :label (or name code)
+                        :design design
+                        :variant (if active? :primary :secondary)
+                        :on-press [:fund/select-fund code]}])]]))))
 
-      ;; Card 2 — Live Fund / ETF Crawler & Incremental Sync
-      [:cloview/card {:key :card-crawler
-                      :title "Live Fund & ETF Crawler"
-                      :subtitle "CN Eastmoney/DayFund/1234567 & Global Yahoo/Stooq"
+(def ^:private crawler-card*
+  (memo/memo-view
+   (fn [design mode fetch-code fetch-source fetch-start fetch-end
+        fetch-intraday? estimate-nav busy? dstatus]
+     (let [p (theme/palette design mode)]
+       [:cloview/card {:key :card-crawler
+                       :title "Live Fund & ETF Crawler"
+                       :subtitle "CN Eastmoney/DayFund/1234567 & Global Yahoo/Stooq"
+                       :design design
+                       :theme p
+                       :gap 7}
+        [:ui/text-input {:test-id "input-fetch-code"
+                         :value (or fetch-code "")
+                         :placeholder "e.g. 110011, 510300, VFIAX, SPY, VWRA.L"
+                         :on-change [:fund/set-fetch-code]}]
+        [:ui/select {:test-id "select-fetch-source"
+                     :options fetch-source-options
+                     :value (or fetch-source "auto")
+                     :on-select [:fund/set-fetch-source]}]
+        [:ui/row {:gap 6}
+         [:ui/text-input {:key :fstart
+                          :test-id "input-fetch-start"
+                          :value (or fetch-start "")
+                          :placeholder "Start YYYY-MM-DD (opt)"
+                          :on-change [:fund/set-fetch-start]}]
+         [:ui/text-input {:key :fend
+                          :test-id "input-fetch-end"
+                          :value (or fetch-end "")
+                          :placeholder "End YYYY-MM-DD (opt)"
+                          :on-change [:fund/set-fetch-end]}]]
+        [:ui/row {:gap 6 :align :center}
+         [:ui/checkbox {:key :chk-intra
+                        :test-id "chk-fetch-intraday"
+                        :label "Intraday / Est."
+                        :checked (boolean fetch-intraday?)
+                        :on-toggle [:fund/toggle-intraday]}]
+         [:ui/text-input {:key :est-nav
+                          :test-id "input-estimate-nav"
+                          :value (or estimate-nav "")
+                          :placeholder "Est. NAV (opt)"
+                          :on-change [:fund/set-estimate-nav-input]}]]
+        [:ui/row {:gap 6}
+         [:ui/button {:key :bfull
+                      :test-id "btn-fetch-full"
+                      :label "Crawl History"
                       :design design
-                      :theme p
-                      :gap 7}
-       [:ui/text-input {:test-id "input-fetch-code"
-                        :value (:fetch-code-input db "")
-                        :placeholder "e.g. 110011, 510300, VFIAX, SPY, VWRA.L"
-                        :on-change [:fund/set-fetch-code]}]
-       [:ui/select {:test-id "select-fetch-source"
-                    :options fetch-source-options
-                    :value (:fetch-source db "auto")
-                    :on-select [:fund/set-fetch-source]}]
-       [:ui/row {:gap 6}
-        [:ui/text-input {:key :fstart
-                         :test-id "input-fetch-start"
-                         :value (:fetch-start-input db "")
-                         :placeholder "Start YYYY-MM-DD (opt)"
-                         :on-change [:fund/set-fetch-start]}]
-        [:ui/text-input {:key :fend
-                         :test-id "input-fetch-end"
-                         :value (:fetch-end-input db "")
-                         :placeholder "End YYYY-MM-DD (opt)"
-                         :on-change [:fund/set-fetch-end]}]]
-       [:ui/row {:gap 6 :align :center}
-        [:ui/checkbox {:key :chk-intra
-                       :test-id "chk-fetch-intraday"
-                       :label "Intraday / Est."
-                       :checked (boolean (:fetch-intraday? db))
-                       :on-toggle [:fund/toggle-intraday]}]
-        [:ui/text-input {:key :est-nav
-                         :test-id "input-estimate-nav"
-                         :value (:estimate-nav-input db "")
-                         :placeholder "Est. NAV (opt)"
-                         :on-change [:fund/set-estimate-nav-input]}]]
-       [:ui/row {:gap 6}
-        [:ui/button {:key :bfull
-                     :test-id "btn-fetch-full"
-                     :label "Crawl History"
-                     :design design
-                     :variant :primary
-                     :disabled? (:busy? db false)
-                     :on-press [:fund/fetch :full]}]
-        [:ui/button {:key :binc
-                     :test-id "btn-fetch-incremental"
-                     :label "Incremental Sync"
+                      :variant :primary
+                      :disabled? (boolean busy?)
+                      :on-press [:fund/fetch :full]}]
+         [:ui/button {:key :binc
+                      :test-id "btn-fetch-incremental"
+                      :label "Incremental Sync"
+                      :design design
+                      :variant :secondary
+                      :disabled? (boolean busy?)
+                      :on-press [:fund/fetch :incremental]}]]
+        [:cloview/callout {:test-id "data-status-callout"
+                           :tone (:tone dstatus :neutral)
+                           :title (:title dstatus)
+                           :text (:text dstatus)
+                           :design design
+                           :theme p}]]))))
+
+(def ^:private csv-card*
+  (memo/memo-view
+   (fn [design mode]
+     (let [p (theme/palette design mode)]
+       [:cloview/card {:key :card-csv
+                       :title "CSV Import & Export"
+                       :subtitle "Flexible date,nav / FSRQ,DWJZ / Date,Close & 12-col table"
+                       :design design
+                       :theme p
+                       :gap 6}
+        [:ui/button {:test-id "btn-import-csv"
+                     :label "Import CSV..."
                      :design design
                      :variant :secondary
-                     :disabled? (:busy? db false)
-                     :on-press [:fund/fetch :incremental]}]]
-       [:cloview/callout {:test-id "data-status-callout"
-                          :tone (:tone dstatus :neutral)
-                          :title (:title dstatus)
-                          :text (:text dstatus)
-                          :design design
-                          :theme p}]]
-
-      ;; Card 3 — CSV Import & Export
-      [:cloview/card {:key :card-csv
-                      :title "CSV Import & Export"
-                      :subtitle "Flexible date,nav / FSRQ,DWJZ / Date,Close & 12-col table"
+                     :on-press [:fund/pick-import-csv]}]
+        [:ui/wrap {:gap 6 :run-gap 6}
+         [:ui/button {:key :ex-nav
+                      :test-id "btn-export-nav"
+                      :label "Export NAV CSV"
                       :design design
-                      :theme p
-                      :gap 6}
-       [:ui/button {:test-id "btn-import-csv"
-                    :label "Import CSV..."
-                    :design design
-                    :variant :secondary
-                    :on-press [:fund/pick-import-csv]}]
-       [:ui/row {:gap 6}
-        [:ui/button {:key :ex-nav
-                     :test-id "btn-export-nav"
-                     :label "Export NAV CSV"
+                      :variant :secondary
+                      :on-press [:fund/export-csv :nav]}]
+         [:ui/button {:key :ex-sig
+                      :test-id "btn-export-signals"
+                      :label "Export 12-Col Signals CSV"
+                      :design design
+                      :variant :secondary
+                      :on-press [:fund/export-csv :signals]}]]]))))
+
+(def ^:private params-card*
+  (memo/memo-view
+   (fn [design mode raw-params]
+     (let [p (theme/palette design mode)
+           params (quant/normalize-params raw-params)]
+       [:cloview/card {:key :card-params
+                       :title "Signal Strategy Parameters"
+                       :subtitle "Zero-lookahead expanding percentile + confirm + hold lock"
+                       :design design
+                       :theme p
+                       :gap 7}
+        (param-slider-row p "slider-w" "val-w" "Rolling Window W (days)"
+                          (str (:w params)) 5 60 1 (:w params) :w)
+        (param-slider-row p "slider-ema-s" "val-ema-s" "Short EMA Span (EMA_S)"
+                          (str (:ema_s params)) 5 60 1 (:ema_s params) :ema_s)
+        (param-slider-row p "slider-ema-l" "val-ema-l" "Long EMA Span (EMA_L)"
+                          (str (:ema_l params)) 20 180 5 (:ema_l params) :ema_l)
+        (param-slider-row p "slider-vol-mult" "val-vol-mult" "Vol Threshold Multiplier"
+                          (str (quant/format-fixed-pad (:vol_mult params) 1) "x")
+                          0.6 2.4 0.1 (:vol_mult params) :vol_mult)
+        (param-slider-row p "slider-confirm" "val-confirm" "Consecutive Confirm (M_CONFIRM)"
+                          (str (:m_confirm params) "d") 1 10 1 (:m_confirm params) :m_confirm)
+        (param-slider-row p "slider-hold" "val-hold" "Minimum Hold Lock (HOLD_MIN)"
+                          (str (:hold_min params) "d") 1 30 1 (:hold_min params) :hold_min)
+        [:ui/button {:test-id "btn-recompute-signals"
+                     :label "Recompute Signals"
                      :design design
                      :variant :secondary
-                     :on-press [:fund/export-csv :nav]}]
-        [:ui/button {:key :ex-sig
-                     :test-id "btn-export-signals"
-                     :label "Export 12-Col Signals CSV"
-                     :design design
-                     :variant :secondary
-                     :on-press [:fund/export-csv :signals]}]]]
+                     :on-press [:fund/recompute]}]]))))
 
-      ;; Card 4 — Signal Strategy Parameters
-      [:cloview/card {:key :card-params
-                      :title "Signal Strategy Parameters"
-                      :subtitle "Zero-lookahead expanding percentile + confirm + hold lock"
-                      :design design
-                      :theme p
-                      :gap 7}
-       (param-slider-row p "slider-w" "val-w" "Rolling Window W (days)"
-                         (str (:w params)) 5 60 1 (:w params) :w)
-       (param-slider-row p "slider-ema-s" "val-ema-s" "Short EMA Span (EMA_S)"
-                         (str (:ema_s params)) 5 60 1 (:ema_s params) :ema_s)
-       (param-slider-row p "slider-ema-l" "val-ema-l" "Long EMA Span (EMA_L)"
-                         (str (:ema_l params)) 20 180 5 (:ema_l params) :ema_l)
-       (param-slider-row p "slider-vol-mult" "val-vol-mult" "Vol Threshold Multiplier"
-                         (str (quant/format-fixed-pad (:vol_mult params) 1) "x")
-                         0.6 2.4 0.1 (:vol_mult params) :vol_mult)
-       (param-slider-row p "slider-confirm" "val-confirm" "Consecutive Confirm (M_CONFIRM)"
-                         (str (:m_confirm params) "d") 1 10 1 (:m_confirm params) :m_confirm)
-       (param-slider-row p "slider-hold" "val-hold" "Minimum Hold Lock (HOLD_MIN)"
-                         (str (:hold_min params) "d") 1 30 1 (:hold_min params) :hold_min)
-       [:ui/button {:test-id "btn-recompute-signals"
-                    :label "Recompute Signals"
-                    :design design
-                    :variant :secondary
-                    :on-press [:fund/recompute]}]]]]))
+(def ^:private left-rail*
+  (memo/memo-view
+   (fn [design mode watchlist cur-code fetch-code fetch-source fetch-start fetch-end
+        fetch-intraday? estimate-nav busy? dstatus raw-params]
+     (let [p (theme/palette design mode)]
+       [:ui/scroll {:direction :vertical
+                    :test-id "fund-rail-scroll"
+                    :style {:background (:bg-canvas p)}}
+        [:ui/column {:gap 10 :style {:padding 10 :background (:bg-canvas p)}}
+         (watchlist-card* design mode watchlist cur-code)
+         (crawler-card* design mode fetch-code fetch-source fetch-start fetch-end
+                        fetch-intraday? estimate-nav busy? dstatus)
+         (csv-card* design mode)
+         (params-card* design mode raw-params)]]))))
 
-(defn- kpi-row [db p]
-  (let [design (:design db :modern)
-        ana (:analysis db)
+(def ^:private kpi-row*
+  (memo/memo-view
+   (fn [design mode ana raw-params]
+     (let [p (theme/palette design mode)
+           params (quant/normalize-params raw-params)
+           latest-nav (double (:latest_nav ana 0.0))
+           nav-dec (if (> latest-nav 25.0) 2 4)
+           latest-sig (:latest_signal ana quant/sig-wait)
+           win-ret (:window_return_pct ana 0.0)
+           max-dd (:max_drawdown_pct ana 0.0)
+           low-c (:low_signal_count ana 0)
+           high-c (:high_signal_count ana 0)
+           vt (:vol_thresh ana 0.0)]
+       [:ui/grid {:columns [{:fr 1} {:fr 1} {:fr 1} {:fr 1} {:fr 1}] :gap 10}
+        [:cloview/stat-card {:key :k-nav :grid/row 0 :grid/col 0
+                             :test-id "kpi-latest-nav"
+                             :label "Latest NAV"
+                             :value (quant/format-fixed-pad latest-nav nav-dec)
+                             :hint (str "As of " (or (not-empty (:latest_date ana)) "--"))
+                             :style {:min-height 86}
+                             :design design :theme p}]
+        [:cloview/stat-card {:key :k-reg :grid/row 0 :grid/col 1
+                             :test-id "kpi-regime"
+                             :label "Current Final Signal"
+                             :value (quant/signal->display latest-sig)
+                             :tone (quant/signal->tone latest-sig)
+                             :hint (str "M=" (:m_confirm params) "d confirm, Hold=" (:hold_min params) "d")
+                             :style {:min-height 86}
+                             :design design :theme p}]
+        [:cloview/stat-card {:key :k-ret :grid/row 0 :grid/col 2
+                             :test-id "kpi-window-ret"
+                             :label "Synced Window Return"
+                             :value (quant/format-signed-pct win-ret 2)
+                             :tone (cond (pos? (double win-ret)) :success
+                                         (neg? (double win-ret)) :danger
+                                         :else :neutral)
+                             :hint (str (:window_day_count ana 0) " trading days in view")
+                             :style {:min-height 86}
+                             :design design :theme p}]
+        [:cloview/stat-card {:key :k-dd :grid/row 0 :grid/col 3
+                             :test-id "kpi-max-dd"
+                             :label "Window Max Drawdown"
+                             :value (str (quant/format-fixed-pad max-dd 2) "%")
+                             :tone (if (< (double max-dd) -10.0) :warning :neutral)
+                             :hint "Peak-to-trough in active window"
+                             :style {:min-height 86}
+                             :design design :theme p}]
+        [:cloview/stat-card {:key :k-sig :grid/row 0 :grid/col 4
+                             :test-id "kpi-signals"
+                             :label "Window Signals (LOW / HIGH)"
+                             :value (str low-c " LOW / " high-c " HIGH")
+                             :hint (str "vol_thresh = " (quant/format-fixed-pad vt 3))
+                             :style {:min-height 86}
+                             :design design :theme p}]]))))
+
+(defn- telemetry-kv-row [p k label-txt val-txt]
+  [:ui/row {:key k :gap 6 :align :center}
+   [:ui/text {:text label-txt :style (theme/text-style p :caption)}]
+   [:ui/spacer]
+   [:ui/text {:text val-txt
+              :style {:font-family "Consolas"
+                      :font-size 11.5
+                      :font-weight :bold
+                      :color (:text-primary p)}}]])
+
+(defn- tier1-telemetry-panel [design p raw-params ana]
+  (let [params (quant/normalize-params raw-params)
+        latest-sig (:latest_signal ana quant/sig-wait)
         latest-nav (double (:latest_nav ana 0.0))
         nav-dec (if (> latest-nav 25.0) 2 4)
-        latest-sig (:latest_signal ana quant/sig-wait)
-        win-ret (:window_return_pct ana 0.0)
-        max-dd (:max_drawdown_pct ana 0.0)
-        low-c (:low_signal_count ana 0)
-        high-c (:high_signal_count ana 0)
-        vt (:vol_thresh ana 0.0)]
-    [:ui/grid {:columns [{:fr 1} {:fr 1} {:fr 1} {:fr 1} {:fr 1}] :gap 8}
-     [:cloview/stat-card {:key :k-nav :grid/row 0 :grid/col 0
-                          :test-id "kpi-latest-nav"
-                          :label "Latest NAV"
-                          :value (quant/format-fixed-pad latest-nav nav-dec)
-                          :hint (str "As of " (or (not-empty (:latest_date ana)) "--"))
-                          :design design :theme p}]
-     [:cloview/stat-card {:key :k-reg :grid/row 0 :grid/col 1
-                          :test-id "kpi-regime"
-                          :label "Current Final Signal"
-                          :value (quant/signal->display latest-sig)
-                          :tone (quant/signal->tone latest-sig)
-                          :hint (str "M=" (get-in db [:params :m_confirm] 4)
-                                     "d confirm, Hold=" (get-in db [:params :hold_min] 9) "d")
-                          :design design :theme p}]
-     [:cloview/stat-card {:key :k-ret :grid/row 0 :grid/col 2
-                          :test-id "kpi-window-ret"
-                          :label "Synced Window Return"
-                          :value (quant/format-signed-pct win-ret 2)
-                          :tone (cond (pos? (double win-ret)) :success
-                                      (neg? (double win-ret)) :danger
-                                      :else :neutral)
-                          :hint (str (:window_day_count ana 0) " trading days in view")
-                          :design design :theme p}]
-     [:cloview/stat-card {:key :k-dd :grid/row 0 :grid/col 3
-                          :test-id "kpi-max-dd"
-                          :label "Window Max Drawdown"
-                          :value (str (quant/format-fixed-pad max-dd 2) "%")
-                          :tone (if (< (double max-dd) -10.0) :warning :neutral)
-                          :hint "Peak-to-trough in active window"
-                          :design design :theme p}]
-     [:cloview/stat-card {:key :k-sig :grid/row 0 :grid/col 4
-                          :test-id "kpi-signals"
-                          :label "Window Signals (LOW / HIGH)"
-                          :value (str low-c " LOW / " high-c " HIGH")
-                          :hint (str "vol_thresh = " (quant/format-fixed-pad vt 3))
-                          :design design :theme p}]]))
-
-(defn- tier1-synced-tab [db p]
-  (let [design (:design db :modern)
-        mode (:theme-mode db :light)]
-    [:ui/scroll {:direction :vertical
-                 :test-id "tier1-scroll"
-                 :style {:background (:bg-canvas p)}}
-     [:ui/column {:gap 6 :style {:padding 8 :background (:bg-canvas p)}}
-      [:cloview/card {:key :c-stack
-                      :title (str (active-fund-name db) " - 3-Chart Synchronized X-Axis Canvas")
-                      :subtitle "Drag horizontally across ANY of the 3 charts to zoom all 3 horizontal X-axes simultaneously (double-click or All to reset)"
-                      :design design
-                      :theme p
-                      :gap 6}
-       (plot/interactive-plot-view db :nav-plot
-                                   {:test-id "plot-fund-nav"
-                                    :brush :x
-                                    :selection nil
-                                    :design design
-                                    :theme mode
-                                    :on-brush [:fund/on-brush :nav-plot]
-                                    :empty-text "Rendering NAV + EMA + Confirmed Signals..."})
-       (plot/interactive-plot-view db :pct-plot
-                                   {:test-id "plot-fund-pct"
-                                    :brush :x
-                                    :selection nil
-                                    :design design
-                                    :theme mode
-                                    :on-brush [:fund/on-brush :pct-plot]
-                                    :empty-text "Rendering cumW Expanding Percentile..."})
-       (plot/interactive-plot-view db :vol-plot
-                                   {:test-id "plot-fund-vol"
-                                    :brush :x
-                                    :selection nil
-                                    :design design
-                                    :theme mode
-                                    :on-brush [:fund/on-brush :vol-plot]
-                                    :empty-text "Rendering Annualized Volatility..."})]]]))
-
-(defn- tier2-webview-tab [db p]
-  (let [design (:design db :modern)]
-    [:ui/column {:gap 8 :style {:padding 8 :background (:bg-canvas p)}}
-     [:cloview/card {:title (str (active-fund-name db) " - Shared-X Interactive 3-Panel Widget")
-                     :subtitle "Unified vertical crosshair across all 3 rows (55% / 22% / 23%) + bidirectional X-zoom sync with Clojure Store"
-                     :design design
-                     :theme p
-                     :gap 8}
-      (plot/widget-view db :fund-3panel
-                        {:test-id "widget-fund-3panel"
-                         :bridge-data (:widget-bridge-data db)
-                         :on-message [:fund/on-widget-message]
-                         :empty-text "Rendering 3-panel interactive HTML widget..."})]]))
-
-(defn- ledger-tab [db p]
-  (let [design (:design db :modern)
-        ana (:analysis db)
-        transitions (:recent_signals ana [])
-        tail-rows (:tail_rows ana [])
-        mono {:font-family "Consolas" :font-size 11.5 :color (:text-primary p)}
-        hdr-style {:font-size 11 :font-weight :bold :color (:text-secondary p)}]
-    [:ui/scroll {:direction :vertical
-                 :test-id "ledger-scroll"
-                 :style {:background (:bg-canvas p)}}
-     [:ui/column {:gap 10 :style {:padding 8 :background (:bg-canvas p)}}
-      [:cloview/card {:key :sig-events
-                      :title "Confirmed Regime Transitions (LOW / HIGH)"
-                      :subtitle "Click 'Focus +/- 45d Window' to zoom all 3 charts around a historical signal entry"
-                      :design design
-                      :theme p
-                      :gap 6}
-       (if (empty? transitions)
-         [:ui/text {:text "No confirmed LOW/HIGH regime transitions under current parameters."
-                    :style (theme/text-style p :caption)}]
-         [:ui/column {:gap 5}
-          (map-indexed
-           (fn [idx ev]
-             [:ui/row {:key (str (:date ev) "-" idx) :gap 10 :align :center
-                       :style {:padding [4 8]
-                               :background (:bg-subtle p)
-                               :radius 6}}
-              [:cloview/badge {:key :b
-                               :tone (quant/signal->tone (:signal ev))
-                               :design design :theme p
-                               :text (quant/signal->display (:signal ev))}]
-              [:ui/text {:key :dt :text (str (:date ev)) :style (assoc mono :font-weight :bold)}]
-              [:ui/text {:key :nv :text (str "NAV " (quant/format-fixed-pad (:nav ev) 4)) :style mono}]
-              [:ui/text {:key :pv :text (str "p=" (quant/format-fixed-pad (:p ev) 3)
-                                             "  vol=" (quant/format-fixed-pad (:vol ev) 3))
-                         :style (theme/text-style p :caption)}]
-              [:ui/spacer {:key :sp}]
-              [:ui/button {:key :btn
-                           :test-id (str "focus-signal-" idx)
-                           :label "Focus +/- 45d Window"
-                           :design design
-                           :variant :secondary
-                           :on-press [:fund/focus-signal-window (:date ev)]}]])
-           transitions)])]
-
-      [:cloview/card {:key :tail-ledger
-                      :title "12-Column Quantitative Signal Ledger (Active Window Tail)"
-                      :subtitle "date | nav | ret | cumW | p | ema_s | ema_l | vol | signal_final"
-                      :design design
-                      :theme p
-                      :gap 4}
-       [:ui/grid {:columns [96 76 74 74 64 76 76 68 {:fr 1}] :gap 6}
-        [:ui/text {:key :h0 :grid/row 0 :grid/col 0 :text "Date" :style hdr-style}]
-        [:ui/text {:key :h1 :grid/row 0 :grid/col 1 :text "NAV" :style hdr-style}]
-        [:ui/text {:key :h2 :grid/row 0 :grid/col 2 :text "Ret %" :style hdr-style}]
-        [:ui/text {:key :h3 :grid/row 0 :grid/col 3 :text "cumW %" :style hdr-style}]
-        [:ui/text {:key :h4 :grid/row 0 :grid/col 4 :text "Pct p" :style hdr-style}]
-        [:ui/text {:key :h5 :grid/row 0 :grid/col 5 :text "EMA_S" :style hdr-style}]
-        [:ui/text {:key :h6 :grid/row 0 :grid/col 6 :text "EMA_L" :style hdr-style}]
-        [:ui/text {:key :h7 :grid/row 0 :grid/col 7 :text "Ann Vol" :style hdr-style}]
-        [:ui/text {:key :h8 :grid/row 0 :grid/col 8 :text "Final Signal" :style hdr-style}]
+        vt (:vol_thresh ana 0.0)
+        recent (vec (take 5 (:recent_signals ana [])))]
+    [:ui/column {:grid/row 0 :grid/col 1
+                 :test-id "tier1-signal-telemetry"
+                 :gap 8
+                 :style {:background (:bg-subtle p)
+                         :border {:width 1 :color (:border-subtle p)}
+                         :radius 8
+                         :padding 12}}
+     [:ui/text {:text "Live Signal & Threshold Telemetry"
+                :wrap? true
+                :style (assoc (theme/text-style p :body) :font-weight :bold)}]
+     [:ui/row {:gap 6 :align :center}
+      [:ui/text {:text "Regime:" :style (theme/text-style p :caption)}]
+      [:cloview/badge {:tone (quant/signal->tone latest-sig)
+                       :design design
+                       :theme p
+                       :text (quant/signal->display latest-sig)}]]
+     [:ui/column {:gap 5
+                  :style {:background (:bg-surface p)
+                          :border {:width 1 :color (:border-subtle p)}
+                          :radius 6
+                          :padding [8 10]}}
+      (telemetry-kv-row p :ema "EMA_S / EMA_L"
+                        (str (:ema_s params) "d / " (:ema_l params) "d"))
+      (telemetry-kv-row p :pct "Percentile Q"
+                        (str (quant/format-fixed-pad (:q_low params) 2)
+                             " .. "
+                             (quant/format-fixed-pad (:q_high params) 2)))
+      (telemetry-kv-row p :vol "Vol Thresh"
+                        (str (quant/format-fixed-pad vt 3)
+                             " (" (quant/format-fixed-pad (:vol_mult params) 1) "x)"))
+      (telemetry-kv-row p :lock "Confirm / Hold"
+                        (str (:m_confirm params) "d / " (:hold_min params) "d"))
+      (telemetry-kv-row p :win "Window Days"
+                        (str (:window_day_count ana 0) " / " (:row_count ana 0)))]
+     [:ui/divider {}]
+     [:ui/text {:text "Recent Confirmed Signals"
+                :style (assoc (theme/text-style p :caption) :font-weight :bold)}]
+     (if (empty? recent)
+       [:ui/text {:text "No confirmed LOW / HIGH transitions under active parameters."
+                  :wrap? true
+                  :style (theme/text-style p :caption)}]
+       [:ui/column {:gap 6}
         (map-indexed
-         (fn [i r]
-           (let [row-idx (inc i)
-                 ret-v (:ret r)
-                 cw-v (:cumW r)]
-             (list
-              [:ui/text {:key (str "d" i) :grid/row row-idx :grid/col 0 :text (str (:date r)) :style mono}]
-              [:ui/text {:key (str "n" i) :grid/row row-idx :grid/col 1 :text (quant/format-fixed-pad (:nav r) 4) :style mono}]
-              [:ui/text {:key (str "r" i) :grid/row row-idx :grid/col 2
-                         :text (if (quant/finite-num? ret-v) (quant/format-signed-pct (* 100.0 (double ret-v)) 2) "--")
-                         :style mono}]
-              [:ui/text {:key (str "c" i) :grid/row row-idx :grid/col 3
-                         :text (if (quant/finite-num? cw-v) (quant/format-signed-pct (* 100.0 (double cw-v)) 2) "--")
-                         :style mono}]
-              [:ui/text {:key (str "p" i) :grid/row row-idx :grid/col 4
-                         :text (if (quant/finite-num? (:p r)) (quant/format-fixed-pad (:p r) 3) "--")
-                         :style mono}]
-              [:ui/text {:key (str "es" i) :grid/row row-idx :grid/col 5 :text (quant/format-fixed-pad (:ema_s r) 4) :style mono}]
-              [:ui/text {:key (str "el" i) :grid/row row-idx :grid/col 6 :text (quant/format-fixed-pad (:ema_l r) 4) :style mono}]
-              [:ui/text {:key (str "v" i) :grid/row row-idx :grid/col 7
-                         :text (if (quant/finite-num? (:vol r)) (quant/format-fixed-pad (:vol r) 3) "--")
-                         :style mono}]
-              [:ui/text {:key (str "s" i) :grid/row row-idx :grid/col 8
-                         :text (quant/signal->display (:signal_final r))
-                         :style (assoc mono :font-weight :bold)}])))
-         (reverse tail-rows))]]]]))
+         (fn [idx ev]
+           [:ui/column {:key (str (:date ev) "-q-" idx)
+                        :gap 4
+                        :style {:background (:bg-surface p)
+                                :border {:width 1 :color (:border-subtle p)}
+                                :radius 6
+                                :padding [6 8]}}
+            [:ui/row {:gap 6 :align :center}
+             [:cloview/badge {:tone (quant/signal->tone (:signal ev))
+                              :design design
+                              :theme p
+                              :text (quant/signal->display (:signal ev))}]
+             [:ui/spacer]
+             [:ui/button {:test-id (str "quick-focus-signal-" idx)
+                          :label "Focus"
+                          :design design
+                          :variant :secondary
+                          :style {:padding [2 10]}
+                          :on-press [:fund/focus-signal-window (:date ev)]}]]
+            [:ui/text {:text (str (:date ev)
+                                  " · NAV " (quant/format-fixed-pad (:nav ev) nav-dec)
+                                  " · p=" (quant/format-fixed-pad (:p ev) 2))
+                       :wrap? true
+                       :style {:font-family "Consolas"
+                               :font-size 11
+                               :color (:text-secondary p)}}]])
+         recent)])]))
+
+(def ^:private tier1-synced-tab*
+  (memo/memo-view
+   (fn [design mode fund-title nav-slot pct-slot vol-slot raw-params ana]
+     (let [p (theme/palette design mode)
+           plots-db {:cloview/plots {:nav-plot nav-slot
+                                     :pct-plot pct-slot
+                                     :vol-plot vol-slot}}]
+       [:ui/scroll {:direction :vertical
+                    :test-id "tier1-scroll"
+                    :style {:background (:bg-canvas p)}}
+        [:ui/column {:gap 6 :style {:padding 8 :background (:bg-canvas p)}}
+         [:cloview/card {:key :c-stack
+                         :title (str fund-title " - 3-Chart Synchronized X-Axis Canvas")
+                         :subtitle "Drag horizontally across ANY of the 3 charts to zoom all 3 horizontal X-axes simultaneously (double-click or All to reset)"
+                         :design design
+                         :theme p
+                         :gap 8}
+          [:ui/grid {:columns [:auto {:fr 1}] :gap 14}
+           [:ui/column {:grid/row 0 :grid/col 0 :gap 6}
+            (plot/interactive-plot-view plots-db :nav-plot
+                                        {:test-id "plot-fund-nav"
+                                         :brush :x
+                                         :selection nil
+                                         :design design
+                                         :theme mode
+                                         :on-brush [:fund/on-brush :nav-plot]
+                                         :empty-text "Rendering NAV + EMA + Confirmed Signals..."})
+            (plot/interactive-plot-view plots-db :pct-plot
+                                        {:test-id "plot-fund-pct"
+                                         :brush :x
+                                         :selection nil
+                                         :design design
+                                         :theme mode
+                                         :on-brush [:fund/on-brush :pct-plot]
+                                         :empty-text "Rendering cumW Expanding Percentile..."})
+            (plot/interactive-plot-view plots-db :vol-plot
+                                        {:test-id "plot-fund-vol"
+                                         :brush :x
+                                         :selection nil
+                                         :design design
+                                         :theme mode
+                                         :on-brush [:fund/on-brush :vol-plot]
+                                         :empty-text "Rendering Annualized Volatility..."})]
+           (tier1-telemetry-panel design p raw-params ana)]]]]))))
+
+(def ^:private tier2-webview-tab*
+  (memo/memo-view
+   (fn [design mode fund-title widget-slot widget-bridge-data]
+     (let [p (theme/palette design mode)
+           widgets-db {:cloview/widgets {:fund-3panel widget-slot}}]
+       [:ui/column {:gap 8 :style {:padding 8 :background (:bg-canvas p)}}
+        [:cloview/card {:title (str fund-title " - Shared-X Interactive 3-Panel Widget")
+                        :subtitle "Unified vertical crosshair across all 3 rows (55% / 22% / 23%) + bidirectional X-zoom sync with Clojure Store"
+                        :design design
+                        :theme p
+                        :gap 8}
+         (plot/widget-view widgets-db :fund-3panel
+                           {:test-id "widget-fund-3panel"
+                            :fill-width? true
+                            :style {:height 560 :background (:bg-surface p)}
+                            :bridge-data widget-bridge-data
+                            :on-message [:fund/on-widget-message]
+                            :empty-text "Rendering 3-panel interactive HTML widget..."})]]))))
+
+(def ^:private ledger-tab*
+  (memo/memo-view
+   (fn [design mode ana]
+     (let [p (theme/palette design mode)
+           transitions (:recent_signals ana [])
+           tail-rows (:tail_rows ana [])
+           mono {:font-family "Consolas" :font-size 11.5 :color (:text-primary p)}
+           hdr-style {:font-size 11 :font-weight :bold :color (:text-secondary p)}]
+       [:ui/scroll {:direction :vertical
+                    :test-id "ledger-scroll"
+                    :style {:background (:bg-canvas p)}}
+        [:ui/column {:gap 10 :style {:padding 8 :background (:bg-canvas p)}}
+         [:cloview/card {:key :sig-events
+                         :title "Confirmed Regime Transitions (LOW / HIGH)"
+                         :subtitle "Click 'Focus +/- 45d Window' to zoom all 3 charts around a historical signal entry"
+                         :design design
+                         :theme p
+                         :gap 6}
+          (if (empty? transitions)
+            [:ui/text {:text "No confirmed LOW/HIGH regime transitions under current parameters."
+                       :style (theme/text-style p :caption)}]
+            [:ui/column {:gap 5}
+             (map-indexed
+              (fn [idx ev]
+                [:ui/row {:key (str (:date ev) "-" idx) :gap 10 :align :center
+                          :style {:padding [4 8]
+                                  :background (:bg-subtle p)
+                                  :radius 6}}
+                 [:cloview/badge {:key :b
+                                  :tone (quant/signal->tone (:signal ev))
+                                  :design design :theme p
+                                  :text (quant/signal->display (:signal ev))}]
+                 [:ui/text {:key :dt :text (str (:date ev)) :style (assoc mono :font-weight :bold)}]
+                 [:ui/text {:key :nv :text (str "NAV " (quant/format-fixed-pad (:nav ev) 4)) :style mono}]
+                 [:ui/text {:key :pv :text (str "p=" (quant/format-fixed-pad (:p ev) 3)
+                                                "  vol=" (quant/format-fixed-pad (:vol ev) 3))
+                            :style (theme/text-style p :caption)}]
+                 [:ui/spacer {:key :sp}]
+                 [:ui/button {:key :btn
+                              :test-id (str "focus-signal-" idx)
+                              :label "Focus +/- 45d Window"
+                              :design design
+                              :variant :secondary
+                              :on-press [:fund/focus-signal-window (:date ev)]}]])
+              transitions)])]
+
+         [:cloview/card {:key :tail-ledger
+                         :title "12-Column Quantitative Signal Ledger (Active Window Tail)"
+                         :subtitle "date | nav | ret | cumW | p | ema_s | ema_l | vol | signal_final"
+                         :design design
+                         :theme p
+                         :gap 4}
+          [:ui/grid {:columns [96 76 74 74 64 76 76 68 {:fr 1}] :gap 6}
+           [:ui/text {:key :h0 :grid/row 0 :grid/col 0 :text "Date" :style hdr-style}]
+           [:ui/text {:key :h1 :grid/row 0 :grid/col 1 :text "NAV" :style hdr-style}]
+           [:ui/text {:key :h2 :grid/row 0 :grid/col 2 :text "Ret %" :style hdr-style}]
+           [:ui/text {:key :h3 :grid/row 0 :grid/col 3 :text "cumW %" :style hdr-style}]
+           [:ui/text {:key :h4 :grid/row 0 :grid/col 4 :text "Pct p" :style hdr-style}]
+           [:ui/text {:key :h5 :grid/row 0 :grid/col 5 :text "EMA_S" :style hdr-style}]
+           [:ui/text {:key :h6 :grid/row 0 :grid/col 6 :text "EMA_L" :style hdr-style}]
+           [:ui/text {:key :h7 :grid/row 0 :grid/col 7 :text "Ann Vol" :style hdr-style}]
+           [:ui/text {:key :h8 :grid/row 0 :grid/col 8 :text "Final Signal" :style hdr-style}]
+           (map-indexed
+            (fn [i r]
+              (let [row-idx (inc i)
+                    ret-v (:ret r)
+                    cw-v (:cumW r)]
+                (list
+                 [:ui/text {:key (str "d" i) :grid/row row-idx :grid/col 0 :text (str (:date r)) :style mono}]
+                 [:ui/text {:key (str "n" i) :grid/row row-idx :grid/col 1 :text (quant/format-fixed-pad (:nav r) 4) :style mono}]
+                 [:ui/text {:key (str "r" i) :grid/row row-idx :grid/col 2
+                            :text (if (quant/finite-num? ret-v) (quant/format-signed-pct (* 100.0 (double ret-v)) 2) "--")
+                            :style mono}]
+                 [:ui/text {:key (str "c" i) :grid/row row-idx :grid/col 3
+                            :text (if (quant/finite-num? cw-v) (quant/format-signed-pct (* 100.0 (double cw-v)) 2) "--")
+                            :style mono}]
+                 [:ui/text {:key (str "p" i) :grid/row row-idx :grid/col 4
+                            :text (if (quant/finite-num? (:p r)) (quant/format-fixed-pad (:p r) 3) "--")
+                            :style mono}]
+                 [:ui/text {:key (str "es" i) :grid/row row-idx :grid/col 5 :text (quant/format-fixed-pad (:ema_s r) 4) :style mono}]
+                 [:ui/text {:key (str "el" i) :grid/row row-idx :grid/col 6 :text (quant/format-fixed-pad (:ema_l r) 4) :style mono}]
+                 [:ui/text {:key (str "v" i) :grid/row row-idx :grid/col 7
+                            :text (if (quant/finite-num? (:vol r)) (quant/format-fixed-pad (:vol r) 3) "--")
+                            :style mono}]
+                 [:ui/text {:key (str "s" i) :grid/row row-idx :grid/col 8
+                            :text (quant/signal->display (:signal_final r))
+                            :style (assoc mono :font-weight :bold)}])))
+            (reverse tail-rows))]]]]))))
 
 (defn- right-desk [db p]
-  [:ui/column {:gap 8 :style {:padding 10 :background (:bg-canvas p)}}
-   (kpi-row db p)
-   (zoom-range-bar db p)
-   [:ui/tabs {:test-id "fund-tabs"
-              :selected (:tab db :tier1-synced)
-              :on-select [:fund/set-tab]}
-    [:ui/tab {:id :tier1-synced :label "Tier 1: 3-Chart Native Synced Canvas"}
-     (tier1-synced-tab db p)]
-    [:ui/tab {:id :tier2-plotly :label "Tier 2: Shared-X Interactive Subplot Widget"}
-     (tier2-webview-tab db p)]
-    [:ui/tab {:id :data-ledger :label "Signal & NAV Data Ledger"}
-     (ledger-tab db p)]]])
+  (let [design (:design db :modern)
+        mode (:theme-mode db :light)
+        ana (:analysis db)
+        fund-title (active-fund-name db)]
+    [:ui/column {:gap 10 :style {:padding 10 :background (:bg-canvas p)}}
+     (kpi-row* design mode ana (:params db))
+     (zoom-range-bar* design
+                      mode
+                      ana
+                      (:full-start db)
+                      (:full-end db)
+                      (:zoom-start db)
+                      (:zoom-end db)
+                      (empty? (:zoom-stack db))
+                      (:input-zoom-start db "")
+                      (:input-zoom-end db ""))
+     [:ui/tabs {:test-id "fund-tabs"
+                :selected (:tab db :tier1-synced)
+                :on-select [:fund/set-tab]}
+      [:ui/tab {:id :tier1-synced :label "Tier 1: 3-Chart Native Synced Canvas"}
+       (tier1-synced-tab* design
+                          mode
+                          fund-title
+                          (plot/plot-state db :nav-plot)
+                          (plot/plot-state db :pct-plot)
+                          (plot/plot-state db :vol-plot)
+                          (:params db)
+                          ana)]
+      [:ui/tab {:id :tier2-plotly :label "Tier 2: Shared-X Interactive Subplot Widget"}
+       (tier2-webview-tab* design
+                           mode
+                           fund-title
+                           (plot/widget-state db :fund-3panel)
+                           (:widget-bridge-data db))]
+      [:ui/tab {:id :data-ledger :label "Signal & NAV Data Ledger"}
+       (ledger-tab* design mode ana)]]]))
 
 (defn root
   "Root declarative view (`db -> hiccup`) for the Fund Signal & Multi-Chart Sync Desk."
   [db]
   (let [design (:design db :modern)
         mode (:theme-mode db :light)
-        p (theme/palette design mode)]
+        p (theme/palette design mode)
+        active-b (:active-backend db :scicloj)
+        bstatus (get-in db [:backends active-b :status] :idle)]
     [:ui/column {:test-id "fund-root"
                  :gap 0
                  :style {:background (:bg-canvas p)}}
-     (top-header db p)
+     (top-header* design mode (:fund-code db "110011") active-b bstatus)
      [:ui/divider {:key :hdr-div}]
      [:ui/split-view {:key :main-split
                       :test-id "fund-split"
                       :orientation :horizontal
-                      :ratio (:split-ratio db 0.27)
+                      :ratio (:split-ratio db 0.25)
                       :on-resize [:fund/set-split]}
-      (left-rail db p)
+      (left-rail* design
+                  mode
+                  (:watchlist db default-watchlist)
+                  (:fund-code db "110011")
+                  (:fetch-code-input db "")
+                  (:fetch-source db "auto")
+                  (:fetch-start-input db "")
+                  (:fetch-end-input db "")
+                  (:fetch-intraday? db)
+                  (:estimate-nav-input db "")
+                  (:busy? db false)
+                  (:data-status db)
+                  (:params db))
       (right-desk db p)]]))
