@@ -84,7 +84,8 @@ cloview-examples/
 ├── docs/
 │   ├── FITNESS_CAPABILITY_MAP.md  every benchmark capability: cloview support, status, evidence
 │   ├── FLUTTER_TARGET.md          opt-in, feature-frozen Flutter targets (fitness and quant)
-│   └── NATIVE_CONTRACTS.md        the fitness app's :ui/native views
+│   ├── NATIVE_CONTRACTS.md        the fitness app's :ui/native views
+│   └── ROADMAP.md                 Stage 4 flagship agent (apps/nexus) roadmap & 4-layer AI-Native engineering standard
 ├── showcase/                      the community gallery: apps built with cloview elsewhere
 ├── verify/
 │   ├── run-windows-checks.ps1     Windows harness: steps 01–05 and a results zip (-SkipFlutter for JVM+CLR)
@@ -112,6 +113,26 @@ cloview-examples/
 
 New apps are MIT like the rest of the repository, unless an app needs another licence
 (see the override convention below).
+
+## Roadmap
+
+Stage 4 introduces **[`apps/nexus` — Local Research & Workspace Knowledge Agent](docs/ROADMAP.md)**
+(MIT-licensed), pairing a shared `.cljc` workbench on **JavaFX (`Clojure/JVM`)** and **WPF
+(`ClojureCLR`)** with a **ClojureCLR (`.NET 10`) Mode B backend**:
+
+- **Stage 4 rich document, streaming & agentic UI**: exercises `:ui/markdown-view` (theme-synced
+  hybrid Markdown + sanitized HTML + KaTeX), `:ui/stream-view` + `cloview.core.stream`
+  (Control-Plane / Data-Plane split with `:seq` continuity across `:markdown` and native `:log`
+  modes), `:cloview/task-steps`, and airspace-safe inline `:cloview/approval-banner`.
+- **Hybrid Edge + Cloud knowledge kernel**: unifies local PDF paper synthesis (OpenAlex /
+  Crossref / arXiv citation graphs + watched `inbox/` auto-claiming) and local codebase
+  auditing over one single-file SQLite FTS5 + embedding RRF store, async Edge SSE (`Ollama` /
+  `llama-server`), Cloud Frontier escalation, local `rules/*.md` & `skills/*/SKILL.md` bundles,
+  and a 5-layer lightweight `.NET` / `bb` (`Babashka`) script sandbox.
+- **Schedule-free, AI-Native engineering standard**: 5 self-contained capability milestones
+  (`M0` -> `M4`) governed by a mandatory 4-layer documentation suite (`PRD.md`,
+  `ARCHITECTURE.md`, `TECH_DESIGN.md`, `API_SPEC.md`, `CONTEXT_MAP.md`, `TEST_PLAN.md`).
+  Full specification: **[`docs/ROADMAP.md`](docs/ROADMAP.md)**.
 
 ## Working in this repository
 
