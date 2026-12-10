@@ -4,6 +4,7 @@
 #            the Windows harness, target/flutter-* generated Flutter projects
 target/
 build/
+apps/netledger/backend/out/
 
 # Verification results (local paths inside; upload the zip, never commit it)
 verify/out/*

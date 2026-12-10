@@ -1,0 +1,15 @@
+;; NetLedger: Edge-Cloud Network Flow & Plain-Text Domain Ledger Watchdog on JavaFX (cljfx).
+;;   clj -M:run        ; interactive 1380x900 desktop workbench + Go netledgerd daemon
+;;   clj -M:smoke      ; off-screen JavaFX smoke -> ../../../verify/out/netledger-jvm-smoke.json
+{:paths ["src"]
+ :deps {org.clojure/clojure {:mvn/version "1.12.6"}
+        cloview/javafx {:local/root "../../../../cloview-core/modules/javafx"}
+        netledger/shared {:local/root "../shared"}}
+ :aliases {:run {:jvm-opts ["-Djavafx.animation.pulse=120" "-Dcloview.app.dir=.."]
+                 :main-opts ["-m" "netledger.javafx.main"]}
+           :smoke {:extra-deps {cloview/verify {:local/root "../../../../cloview-core/verify"}}
+                   :main-opts ["-m" "netledger.javafx.smoke" "../../../verify/out/netledger-jvm-smoke.json"]}
+           :cljfx-git {:override-deps
+                       {cljfx/cljfx {:git/url "https://github.com/cljfx/cljfx"
+                                     :git/tag "1.10.363"
+                                     :git/sha "6bee510722fbb12d4f7ac447d413a77894bd7e33"}}}}}

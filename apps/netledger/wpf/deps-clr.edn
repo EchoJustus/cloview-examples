@@ -1,0 +1,8 @@
+;; NetLedger on WPF (ClojureCLR). Run via CloViewHost.exe with --ns netledger.wpf.main:
+;;   bb run:netledger:wpf       ; stage + build + interactive 1380x900 WPF window
+;;   bb smoke:netledger:wpf     ; off-screen WPF smoke -> verify/out/netledger-clr-wpf-smoke.json
+;;   bb netledger:test:clr      ; shared + live Go netledgerd subprocess parity tests on ClojureCLR
+{:paths ["src"]
+ :deps {cloview/wpf {:local/root "../../../../cloview-core/modules/wpf"}
+        cloview/verify {:local/root "../../../../cloview-core/verify"}
+        netledger/shared {:local/root "../shared"}}}

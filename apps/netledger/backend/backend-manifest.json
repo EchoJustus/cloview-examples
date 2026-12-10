@@ -1,0 +1,25 @@
+{
+  "manifest_version": 1,
+  "id": "netledger",
+  "name": "NetLedger Go Edge-Cloud Watchdog",
+  "protocol": "cloview-bridge/1",
+  "command": {
+    "windows": ["${appDir}/backend/out/netledgerd.exe", "--workspace", "${dataDir}/netledger/workspace"],
+    "default": ["${appDir}/backend/out/netledgerd", "--workspace", "${dataDir}/netledger/workspace"]
+  },
+  "cwd": "${appDir}",
+  "env": {
+    "NETLEDGER_DATA_DIR": "${dataDir}/netledger",
+    "NETLEDGER_TEMP_DIR": "${tempDir}/netledger"
+  },
+  "start": "on-launch",
+  "startup_timeout_ms": 15000,
+  "request_timeout_ms": 120000,
+  "shutdown_timeout_ms": 3000,
+  "restart": {
+    "policy": "on-crash",
+    "max_restarts": 3,
+    "window_ms": 60000
+  },
+  "max_message_bytes": 16777216
+}

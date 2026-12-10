@@ -16,6 +16,9 @@
 ;;   clj -M:fund-test                  ; fund quant oracle, crawler parsers, zoom sync & live Scicloj/R/Python parity
 ;;   clj -M:smoke-fund-javafx [out]    ; off-screen JavaFX smoke of the fund signal & multi-chart sync desk
 ;;   clj -M:run-fund-javafx            ; the fund signal desk window (JavaFX + Scicloj/R/Python)
+;;   clj -M:netledger-test             ; netledger loopback, stream continuity & live Go netledgerd parity (JVM)
+;;   clj -M:smoke-netledger-javafx [out] ; off-screen JavaFX smoke of NetLedger
+;;   clj -M:run-netledger-javafx       ; the NetLedger desktop watchdog window (JavaFX + Go netledgerd)
 ;;   clj -M:static-check               ; calls, arities, portability and ClojureDart coverage of apps/,
 ;;                                     ; checked against cloview-core by its own checker
 ;;   add :cljfx-git (e.g. -M:smoke-fitness-javafx:cljfx-git) if Clojars cannot serve cljfx 1.10.363
@@ -91,6 +94,23 @@
                                  fund/shared {:local/root "apps/fund/shared"}}
                     :jvm-opts ["-Djavafx.animation.pulse=120"]
                     :main-opts ["-m" "fund.javafx.main"]}
+
+  :netledger-test {:extra-paths ["apps/netledger/shared/test"]
+                   :extra-deps {cloview/verify {:local/root "../cloview-core/verify"}
+                                netledger/shared {:local/root "apps/netledger/shared"}}
+                   :main-opts ["-m" "cloview.verify.test-runner" "netledger.core-test"]}
+
+  :smoke-netledger-javafx {:extra-paths ["apps/netledger/javafx/src"]
+                           :extra-deps {cloview/javafx {:local/root "../cloview-core/modules/javafx"}
+                                        cloview/verify {:local/root "../cloview-core/verify"}
+                                        netledger/shared {:local/root "apps/netledger/shared"}}
+                           :main-opts ["-m" "netledger.javafx.smoke"]}
+
+  :run-netledger-javafx {:extra-paths ["apps/netledger/javafx/src"]
+                         :extra-deps {cloview/javafx {:local/root "../cloview-core/modules/javafx"}
+                                      netledger/shared {:local/root "apps/netledger/shared"}}
+                         :jvm-opts ["-Djavafx.animation.pulse=120"]
+                         :main-opts ["-m" "netledger.javafx.main"]}
 
   ;; cloview-core's static check, run on apps/ (the core's files only feed its index)
   :static-check {:main-opts ["../cloview-core/verify/static_check.clj"

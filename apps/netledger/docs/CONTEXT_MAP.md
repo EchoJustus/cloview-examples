@@ -2,8 +2,8 @@
 
 > **预算红线**：本文件严格控制在 `<= 15 KB`，作为任何人类开发者或新 AI 编码会话在 **30 秒内无损接手 `apps/netledger` 全部架构状态** 的唯一首读入口（零历史聊天上下文依赖）。
 
-- **当前里程碑状态**：**`M0` — 编码前四层规范基线已完成（Pre-Implementation Specification Ready）**
-- **应用源码状态**：按计划尚未编写 `.cljc` / `.clj` / `.cljr` / `.go` 业务代码，供架构审阅与大模型应用工程研习完成后随时进入 `M1`
+- **当前里程碑状态**：**`M0 -> M4` 全部实现并双宿主验证通过（Stage 4A Implemented & Verified）**
+- **应用源码状态**：纯标准库零 CGO Go 守护进程（`apps/netledger/backend/go/` -> `backend/out/netledgerd[.exe]`）与共享 `.cljc` 四区工作台（`shared/`、`javafx/`、`wpf/`）已全部落地并通过 Go 单测/对抗测试、JVM & CLR 真实子进程集成测试与双宿主无头 GUI Smoke
 - **许可证**：100% **MIT**（严禁引入 EPL/GPL 文件头，严禁触碰 `cloview-core` 或 `benchmarks/fitness-baseline/` 冻结区）
 - **四层规范导航**：[`../README.md`](../README.md) · [`PRD.md`](PRD.md) · [`ARCHITECTURE.md`](ARCHITECTURE.md) · [`TECH_DESIGN.md`](TECH_DESIGN.md) · [`API_SPEC.md`](API_SPEC.md) · [`TEST_PLAN.md`](TEST_PLAN.md)
 
@@ -28,11 +28,11 @@
 
 | 里程碑 | 核心交付范围 | 独立可用价值与退场门禁（Exit Gate） |
 |---|---|---|
-| **`M0`（当前）** | 完成 `apps/netledger/README.md` + `docs/{PRD,ARCHITECTURE,TECH_DESIGN,API_SPEC,CONTEXT_MAP,TEST_PLAN}.md` 及仓库 `ROADMAP.md` 更新 | 零代码歧义；`PRD-001..016` -> `RPC-001..012` -> `TST-001..018` 全链路双向可追踪；`clojure -M:static-check` 全绿。 |
-| **`M1`：无模型轻量监控闭环** | 1. 在 `cloview-core` 落地 Stage 4 四大预留组件最小契约（`:ui/markdown-view`, `:ui/stream-view` + `cloview.core.stream`, `:cloview/task-steps`, `:cloview/approval-banner`）；<br>2. 实现 Go 三适配器零干扰流量采集器（Adapter A/B/C，穿透 TUN `fake-ip`）+ 确定性 `domain-ledger.tsv` 原子合入 + `plot/render` `A-F` 时延图；<br>3. 实现 JavaFX & WPF 四区共享 `.cljc` 界面与手动分组标注。 | **零大模型即可作为轻量桌面域名时延监控台日常使用！**<br>通过 `TST-001..006`、`TST-014..015`、`TST-017..018`（含 JavaFX & WPF 离屏 GUI Smoke）。 |
-| **`M2`：端侧 3B 定时巡检与折叠待办池** | 1. 接通 30 分钟可配置定时调度器与 `[Run Window Now]`；<br>2. 实现 Go 统一本地 OpenAI 客户端（无缝对接 `Ollama` / `llama-server` / `Foundry Local` 下的 `Qwen2.5-3B` / `Phi-4-mini`）与 `< 600` tok 窗口合规核验调度脚本；<br>3. 接通 PSL `eTLD+1` 折叠 `inbox-unclassified.tsv` 与模型非绑定批量归组建议。 | 实现无人值守本地定时账本维护与新域名收件箱清理，常规窗口云端消耗为 `0`。 |
-| **`M3`：云端前置审查熔断与 HITL 脚本锁** | 1. 实现 `PROMPT-CLOUD-01` 宿主硬编码审查信封与 `request_audit` 原地熔断器（`audit-rejections.jsonl`）；<br>2. 实现 `scripts/staging/` 无秘钥沙盒干跑预检、Unified Diff 生成、内联 `:cloview/approval-banner` + `:cloview/diff-preview`、`patch/approve` `.bak` 原子替换与一键回滚。 | 完整打通跨模型零信任防幻觉门禁与受控工具演进闭环；通过 `TST-007..013` 全部对抗测试。 |
-| **`M4`：本地 Skill 简报与规则集一键导出** | 1. 实现 `workspace/skills/*.md` 模板加载与 `cloview.core.stream` 实时流式简报渲染、切 Tab `:seq` 连续恢复与 `[domain:xxx]` 点击联动；<br>2. 实现 `groups/export-ruleset` 一键导出 Clash/Mihomo `domain-set` 与 AdGuard 规则包。 | Stage 4A 全功能收官，为 Stage 4B `apps/nexus` 奠定成熟的 Stage 4 组件与 Agent 工程底座。 |
+| **`M0`（已完成）** | 完成 `apps/netledger/README.md` + `docs/{PRD,ARCHITECTURE,TECH_DESIGN,API_SPEC,CONTEXT_MAP,TEST_PLAN}.md` 及仓库 `ROADMAP.md` 更新 | 零代码歧义；`PRD-001..016` -> `RPC-001..012` -> `TST-001..018` 全链路双向可追踪；`clojure -M:static-check` 全绿。 |
+| **`M1`（已完成）** | 1. 接入 `cloview-core` Stage 4 组件（`:ui/markdown-view`, `:ui/stream-view` + `cloview.core.stream`, `:cloview/task-steps`, `:cloview/approval-banner`, `:cloview/diff-preview`）；<br>2. 实现 Go 三适配器零干扰流量采集器（Adapter A/B/C，穿透 TUN `fake-ip`）+ 确定性 `domain-ledger.tsv` 原子合入 + `plot/render` `A-F` 时延图；<br>3. 实现 JavaFX & WPF `1380x900` 四区共享 `.cljc` 界面。 | **零大模型即可作为轻量桌面域名时延监控台日常使用！**<br>通过 `TST-001..006`、`TST-014..015`、`TST-017..018`。 |
+| **`M2`（已完成）** | 1. 接通 30 分钟可配置定时开关与 `[Run Window Now]`；<br>2. 实现 Go 统一 OpenAI 客户端（默认离线确定性 `builtin-sim`，无缝切换 `Ollama` / `Foundry Local` 下的 `Qwen2.5-3B` / `Phi-4-mini`）与 `< 600` tok 窗口合规核验；<br>3. 接通内置 PSL `eTLD+1` 折叠 `inbox-unclassified.tsv` 与非绑定批量归组建议。 | 实现无人值守本地定时账本维护与新域名收件箱清理，常规窗口云端消耗为 `0`。 |
+| **`M3`（已完成）** | 1. 实现 `PROMPT-CLOUD-01` 宿主硬编码审查信封（`<edge_model_escalation_payload trust="untrusted">`）与 `request_audit` 原地熔断器（`audit-rejections.jsonl`）；<br>2. 实现 `scripts/staging/` 擦除秘钥沙盒干跑预检、Unified Diff 生成、内联 `:cloview/approval-banner` + `:cloview/diff-preview`、`patch/approve` `.bak` 原子替换与一键回滚。 | 完整打通跨模型零信任防幻觉门禁与受控工具演进闭环；通过 `TST-007..013` 全部对抗测试。 |
+| **`M4`（已完成）** | 1. 实现 `workspace/skills/*.md` 模板加载与 `cloview.core.stream` 实时流式简报渲染、切 Tab `:seq` 连续恢复与 `[domain:xxx]` 点击跳转高亮；<br>2. 实现 `groups/export-ruleset` 一键导出 Clash/Mihomo `domain-set`（`+.domain`）与 AdGuard（`||domain^`）规则包。 | Stage 4A 全功能收官，为 Stage 4B `apps/nexus` 奠定成熟的 Stage 4 组件与 Agent 工程底座。 |
 
 ---
 
@@ -59,12 +59,14 @@
 | `apps/netledger/shared/test/netledger/core_test.cljc` | Clojure (`.cljc`) | Loopback 状态机单测 + 真实 `netledgerd` 子进程 + `MockOpenAIServer` 离线确定性端到端回归 |
 | `apps/netledger/javafx/src/netledger/javafx/{main,smoke}.clj` | Clojure/JVM | 极薄 JavaFX 窗口挂载入口（~55 行）与无头离屏 GUI Smoke |
 | `apps/netledger/wpf/src/netledger/wpf/main.cljr` | ClojureCLR (`.NET`) | 极薄 WPF 窗口挂载入口、CLR 测试入口与无头离屏 WPF Smoke |
-| `apps/netledger/backend/backend-manifest.json` | JSON (`cloview-bridge/1`) | Go Mode B 进程启动清单与重启/超时策略 |
-| `apps/netledger/backend/go/internal/collector/` | Go `1.22+` (零 CGO) | Adapter A (Mihomo/Clash 只读 WS + 冷却首包探针)、Adapter B (OS DNS + TCP EStats + Fake-IP 护栏)、Adapter C (显式端口 + TSV 导入) |
-| `apps/netledger/backend/go/internal/ledger/` | Go `1.22+` | TSV 严格解析、`GradeRTT`、`O(N)` 单调极值合入、原子写盘、PSL `eTLD+1` 待办折叠、`groups/*.txt` 同步 |
-| `apps/netledger/backend/go/internal/llm/` | Go `1.22+` | 统一 OpenAI SSE 客户端、`PROMPT-EDGE-01` 微上下文编译器、`PROMPT-CLOUD-01` 硬编码前置审计信封 |
-| `apps/netledger/backend/go/internal/staging/` | Go `1.22+` | `scripts/staging/` 隔离、无秘钥干跑沙盒、Unified Diff 生成、`.bak` 备份与原子回滚 |
-| `apps/netledger/backend/go/internal/plot/` | Go `1.22+` | 纯 Go 渲染 2x 高清 PNG + `coordmap`（`A-F` 分布柱状图 + 窗口 P50/P95 时延轨迹） |
+| `apps/netledger/backend/backend-manifest.json` | JSON (`cloview-bridge/1`) | Go Mode B 守护进程启动清单（指向 `backend/out/netledgerd[.exe]`，`bb clean` 自动清理） |
+| `apps/netledger/backend/go/internal/collector/` | Go `1.22+` (零 CGO) | Adapter A (Mihomo 只读 `GET /connections` + 首包探针)、Adapter B (Fake-IP 护栏)、Adapter C (`CONNECT` 探针 + 工作区种子与三场景夹具) |
+| `apps/netledger/backend/go/internal/ledger/` | Go `1.22+` | TSV 严格解析、`GradeRTT`、`O(N)` 单调极值合入、原子写盘、内置 PSL `eTLD+1` 待办折叠、`groups/*.txt` 同步与规则导出 |
+| `apps/netledger/backend/go/internal/llm/` | Go `1.22+` | 统一零 SDK OpenAI HTTP/SSE 客户端（含离线 `builtin-sim`）、`< 600` tok `PROMPT-EDGE-01`、`PROMPT-CLOUD-01` 前置审计熔断 |
+| `apps/netledger/backend/go/internal/staging/` | Go `1.22+` | `scripts/staging/` 隔离、擦除秘钥干跑沙盒、Unified Diff 生成、`.bak` 备份与原子回滚 |
+| `apps/netledger/backend/go/internal/plot/` | Go `1.22+` | 纯 Go 渲染 2x 高清 PNG + `coordmap`（`grade_bars` `A-F` 分布柱状图 + `rtt_top_domains` 最慢域名图） |
+| `apps/netledger/backend/go/internal/skills/` | Go `1.22+` | 解析 `workspace/skills/*.md` YAML Frontmatter 并流式推送带 `[domain:...]` 锚点的 GFM 健康简报 |
+| `apps/netledger/backend/go/internal/rpc/` | Go `1.22+` | `cloview-bridge/1` JSON-RPC 2.0 路由器、四步批处理状态机、`$/progress` / `$/stream` / `$/cancel` 栅栏 |
 
 ---
 

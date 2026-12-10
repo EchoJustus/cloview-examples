@@ -1,0 +1,10 @@
+;; NetLedger: Edge-Cloud Network Flow & Plain-Text Domain Ledger Watchdog
+;; Shared .cljc application targeting JavaFX (Clojure/JVM) and WPF (ClojureCLR)
+;; over cloview-bridge/1 JSON-RPC 2.0 stdio to the zero-CGO Go netledgerd daemon.
+{:paths ["src"]
+ :deps {cloview/core {:local/root "../../../../cloview-core/modules/core"}
+        cloview/fx {:local/root "../../../../cloview-core/modules/fx"}
+        cloview/bridge {:local/root "../../../../cloview-core/modules/bridge"}}
+ :aliases {:test {:extra-paths ["test"]
+                  :extra-deps {cloview/verify {:local/root "../../../../cloview-core/verify"}}
+                  :main-opts ["-m" "cloview.verify.test-runner" "netledger.core-test"]}}}

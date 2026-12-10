@@ -59,7 +59,8 @@ $ProgressPreference = 'SilentlyContinue'
 # Environment changes below are undone at the end (the script may run inside your session).
 $SavedEnv = @{}
 foreach ($n in @('DOTNET_CLI_TELEMETRY_OPTOUT', 'DOTNET_NOLOGO', 'DOTNET_SKIP_FIRST_TIME_EXPERIENCE',
-                 'JAVA_TOOL_OPTIONS', 'CLOVIEW_FITNESS_PREFIX')) {
+                 'JAVA_TOOL_OPTIONS', 'CLOVIEW_FITNESS_PREFIX',
+                 'GOROOT', 'GOPATH', 'GOCACHE', 'CGO_ENABLED')) {
   $SavedEnv[$n] = [Environment]::GetEnvironmentVariable($n, 'Process')
 }
 $SavedConsoleEncoding = $null
@@ -84,10 +85,12 @@ function Complete-Run {
                               '02-fitness-jvm-smoke.json', '02-quant-jvm-tests.json', '02-quant-jvm-smoke.json',
                               '02-analytics-jvm-tests.json', '02-analytics-jvm-smoke.json',
                               '02-fund-jvm-tests.json', '02-fund-jvm-smoke.json',
+                              '02-netledger-jvm-tests.json', '02-netledger-jvm-smoke.json',
                               '03-clr.log', '03-fitness-clr-summary.json', '03-fitness-clr-business-results.json',
                               '03-fitness-clr-wpf-smoke.json', '03-quant-clr-tests.json', '03-quant-clr-wpf-smoke.json',
                               '03-analytics-clr-tests.json', '03-analytics-clr-wpf-smoke.json',
                               '03-fund-clr-tests.json', '03-fund-clr-wpf-smoke.json',
+                              '03-netledger-clr-tests.json', '03-netledger-clr-wpf-smoke.json',
                               '04-dart.log', '04-fitness-dart-summary.json', '04-fitness-dart-business-results.json',
                               '05-baseline-checks.log')
   $present = @(Get-ChildItem -LiteralPath $OutDir -File | Where-Object { $_.Name -ne '.gitkeep' } | ForEach-Object { $_.Name })
@@ -416,6 +419,52 @@ function Find-Python {
   return $null
 }
 
+# Configure Go 1.22+ environment (auto-repairing stale GOROOT when $env:GOROOT\pkg\tool is
+# missing, setting CGO_ENABLED=0, and isolating GOPATH/GOCACHE to V:\Packages\Golang when present).
+function Find-GoExe {
+  $cmd = Get-Command 'go' -ErrorAction SilentlyContinue
+  if ($null -ne $cmd -and -not [string]::IsNullOrEmpty("$($cmd.Source)")) { return "$($cmd.Source)" }
+  if (Test-Path -LiteralPath 'C:\Program Files\Go\bin\go.exe') { return 'C:\Program Files\Go\bin\go.exe' }
+  return $null
+}
+
+$GoExe = Find-GoExe
+if ($null -ne $GoExe) {
+  if ([string]::IsNullOrEmpty($env:GOROOT) -or -not (Test-Path -LiteralPath (Join-Path $env:GOROOT 'pkg\tool'))) {
+    $goBinDir = Split-Path -Parent $GoExe
+    $derivedGoRoot = Split-Path -Parent $goBinDir
+    if (Test-Path -LiteralPath (Join-Path $derivedGoRoot 'pkg\tool')) {
+      $env:GOROOT = $derivedGoRoot
+    }
+  }
+  $env:CGO_ENABLED = '0'
+  if (Test-Path -LiteralPath 'V:\Packages\Golang') {
+    $env:GOPATH = 'V:\Packages\Golang'
+    $env:GOCACHE = 'V:\Packages\Golang\cache'
+  }
+}
+
+function Build-NetLedgerDaemon([string]$Log, [bool]$RunTests) {
+  $res = [ordered]@{ test_exit = 0; build_exit = 0 }
+  if ($null -eq $GoExe) {
+    Add-Log $Log 'go toolchain not found on PATH; cannot compile netledgerd.exe'
+    $res.test_exit = 'no-go'
+    $res.build_exit = 'no-go'
+    return $res
+  }
+  $goDir = Join-Path $RepoRoot 'apps\netledger\backend\go'
+  $outBinDir = Join-Path $RepoRoot 'apps\netledger\backend\out'
+  $outBin = Join-Path $outBinDir 'netledgerd.exe'
+  New-Item -ItemType Directory -Force -Path $outBinDir | Out-Null
+  if ($RunTests) {
+    Write-Section $Log ('Go: NetLedger unit & adversarial tests (go test ./... with GOROOT=' + $env:GOROOT + ', CGO_ENABLED=0)')
+    $res.test_exit = Invoke-Logged $Log $GoExe @('test', './...') $goDir
+  }
+  Write-Section $Log 'Go: compile zero-CGO NetLedger Mode B daemon -> apps\netledger\backend\out\netledgerd.exe'
+  $res.build_exit = Invoke-Logged $Log $GoExe @('build', '-o', $outBin, './cmd/netledgerd') $goDir
+  return $res
+}
+
 $Clj = Get-Clj
 $Tfm = Select-ClrTfm
 $PsExe = (Get-Process -Id $PID).Path
@@ -645,6 +694,7 @@ $envReport = [ordered]@{
     clojure = Get-ToolInfo 'clojure' @('--version')
     bb = Get-ToolInfo 'bb' @('--version')
     git = Get-ToolInfo 'git' @('--version')
+    go = Get-ToolInfo 'go' @('version')
     dotnet = Get-ToolInfo 'dotnet' @('--info')
     flutter = Get-ToolInfo 'flutter' @('--version')
     dart = Get-ToolInfo 'dart' @('--version')
@@ -746,11 +796,26 @@ if ($SkipJvm) {
     $jvm.fund_smoke_exit = Invoke-Clj $log02 @('-M:smoke-fund-javafx:cljfx-git', $fjson02)
     $jvm.cljfx_from_git = $true
   }
+  $nlGo = Build-NetLedgerDaemon $log02 $true
+  $jvm.netledger_go_test_exit = $nlGo.test_exit
+  $jvm.netledger_go_build_exit = $nlGo.build_exit
+  Write-Section $log02 'JVM: NetLedger loopback, stream continuity & live Go netledgerd parity (clj -M:netledger-test)'
+  $jvm.netledger_tests_exit = Invoke-Clj $log02 @('-M:netledger-test', '--out', 'verify/out/02-netledger-jvm-tests.json')
+  Write-Section $log02 'JavaFX off-screen smoke of NetLedger'
+  $nljson02 = 'verify/out/02-netledger-jvm-smoke.json'
+  $jvm.netledger_smoke_exit = Invoke-Clj $log02 @('-M:smoke-netledger-javafx', $nljson02)
+  if ($jvm.netledger_smoke_exit -ne 0 -and -not (Test-Path -LiteralPath (Join-Path $RepoRoot $nljson02))) {
+    Write-Section $log02 'Retry NetLedger smoke with cljfx from GitHub (:cljfx-git alias)'
+    $jvm.netledger_smoke_exit = Invoke-Clj $log02 @('-M:smoke-netledger-javafx:cljfx-git', $nljson02)
+    $jvm.cljfx_from_git = $true
+  }
   $s2 = 'ok'
   if ($jvm.tests_exit -ne 0 -or $jvm.static_check_exit -ne 0 -or $jvm.smoke_exit -ne 0 -or
       $jvm.quant_tests_exit -ne 0 -or $jvm.quant_smoke_exit -ne 0 -or
       $jvm.analytics_tests_exit -ne 0 -or $jvm.analytics_smoke_exit -ne 0 -or
-      $jvm.fund_tests_exit -ne 0 -or $jvm.fund_smoke_exit -ne 0) { $s2 = 'failed' }
+      $jvm.fund_tests_exit -ne 0 -or $jvm.fund_smoke_exit -ne 0 -or
+      $jvm.netledger_go_test_exit -ne 0 -or $jvm.netledger_go_build_exit -ne 0 -or
+      $jvm.netledger_tests_exit -ne 0 -or $jvm.netledger_smoke_exit -ne 0) { $s2 = 'failed' }
   $jvm.duration_s = [int]((Get-Date) - $start).TotalSeconds
   Set-Step '02-jvm' $s2 $jvm
 }
@@ -783,7 +848,8 @@ if ($SkipClr) {
   $appDirs = @('apps\fitness\shared\src', 'apps\fitness\shared\test', 'apps\fitness\wpf\src',
                'apps\quant\shared\src', 'apps\quant\shared\test', 'apps\quant\wpf\src',
                'apps\analytics\shared\src', 'apps\analytics\shared\test', 'apps\analytics\wpf\src',
-               'apps\fund\shared\src', 'apps\fund\shared\test', 'apps\fund\wpf\src')
+               'apps\fund\shared\src', 'apps\fund\shared\test', 'apps\fund\wpf\src',
+               'apps\netledger\shared\src', 'apps\netledger\shared\test', 'apps\netledger\wpf\src')
   $staged = 0
   foreach ($d in $coreDirs) {
     $n = Copy-SourceTree (Join-Path $CoreRoot $d) $stagedDir @('.clj', '.cljc', '.cljr')
@@ -845,6 +911,16 @@ if ($SkipClr) {
     Write-Section $log03 'CLR: off-screen WPF smoke of the fund signal & multi-chart sync desk (CloViewHost --ns fund.wpf.main --headless-smoke)'
     $clr.fund_smoke_exit = Invoke-Logged $log03 $HostExe @('--src', $stagedDir, '--ns', 'fund.wpf.main', '--headless-smoke',
                                                            '--out', (Join-Path $OutDir '03-fund-clr-wpf-smoke.json'))
+    if (-not (Test-Path -LiteralPath (Join-Path $RepoRoot 'apps\netledger\backend\out\netledgerd.exe'))) {
+      $nlGoClr = Build-NetLedgerDaemon $log03 $false
+      $clr.netledger_go_build_exit = $nlGoClr.build_exit
+    }
+    Write-Section $log03 'CLR: NetLedger loopback, stream continuity & live Go netledgerd parity (CloViewHost --ns netledger.wpf.main --run-tests)'
+    $clr.netledger_tests_exit = Invoke-Logged $log03 $HostExe @('--src', $stagedDir, '--ns', 'netledger.wpf.main', '--run-tests',
+                                                                '--out', (Join-Path $OutDir '03-netledger-clr-tests.json'))
+    Write-Section $log03 'CLR: off-screen WPF smoke of NetLedger (CloViewHost --ns netledger.wpf.main --headless-smoke)'
+    $clr.netledger_smoke_exit = Invoke-Logged $log03 $HostExe @('--src', $stagedDir, '--ns', 'netledger.wpf.main', '--headless-smoke',
+                                                                '--out', (Join-Path $OutDir '03-netledger-clr-wpf-smoke.json'))
   } else {
     Add-Log $log03 ('CloViewHost was not built in this run (' + $HostExe + ') - skipping CLR runs')
     $clr.tests_exit = 'not-run'
@@ -855,13 +931,16 @@ if ($SkipClr) {
     $clr.analytics_smoke_exit = 'not-run'
     $clr.fund_tests_exit = 'not-run'
     $clr.fund_smoke_exit = 'not-run'
+    $clr.netledger_tests_exit = 'not-run'
+    $clr.netledger_smoke_exit = 'not-run'
   }
 
   $s3 = 'ok'
   if (-not ($clr.build_exit -is [int]) -or $clr.build_exit -ne 0 -or $clr.tests_exit -ne 0 -or $clr.smoke_exit -ne 0 -or
       $clr.quant_tests_exit -ne 0 -or $clr.quant_smoke_exit -ne 0 -or
       $clr.analytics_tests_exit -ne 0 -or $clr.analytics_smoke_exit -ne 0 -or
-      $clr.fund_tests_exit -ne 0 -or $clr.fund_smoke_exit -ne 0) { $s3 = 'failed' }
+      $clr.fund_tests_exit -ne 0 -or $clr.fund_smoke_exit -ne 0 -or
+      $clr.netledger_tests_exit -ne 0 -or $clr.netledger_smoke_exit -ne 0) { $s3 = 'failed' }
   $clr.duration_s = [int]((Get-Date) - $start).TotalSeconds
   Set-Step '03-clr' $s3 $clr
 }

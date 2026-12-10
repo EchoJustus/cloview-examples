@@ -1,9 +1,9 @@
 # NetLedger: Edge-Cloud Network Flow & Plain-Text Domain Ledger Watchdog (`apps/netledger`)
 
-> **Status: Stage 4A `M0` Pre-Implementation Specification Complete (MIT-Licensed).**
-> All four documentation layers (`PRD`, `ARCHITECTURE`, `TECH_DESIGN`, `API_SPEC`,
-> `CONTEXT_MAP`, `TEST_PLAN`) are finalized for architectural review before `M1 -> M4`
-> code implementation begins.
+> **Status: Stage 4A `M0 -> M4` Complete & Verified on JavaFX and ClojureCLR WPF (MIT-Licensed).**
+> Pairs a shared `.cljc` 4-zone desktop workbench (`JavaFX` + `WPF`) with a zero-CGO Go
+> (`1.22+`) Mode B daemon (`netledgerd`), verified offline via Go unit/adversarial tests,
+> JVM & ClojureCLR subprocess parity tests, and headless JavaFX & WPF GUI smokes.
 
 **NetLedger** (`apps/netledger/`) is the **Stage 4A** desktop reference application for
 `cloview-examples`: a lightweight, always-on local network domain monitor and plain-text
@@ -78,11 +78,51 @@ directly as an application-side LLM engineering manual:
 
 ---
 
-## Planned Directory Layout (`M0 -> M4`)
+## Quick Start & Verification Commands
+
+Run from the `cloview-examples` repository root:
+
+```bash
+bb netledger:backend:build --test   # go test ./... + zero-CGO go build -> apps/netledger/backend/out/netledgerd[.exe]
+bb netledger:test                   # JVM loopback, stream continuity & live Go netledgerd 3-scenario parity
+bb smoke:netledger:javafx           # Off-screen JavaFX smoke (zero button ellipsis, inline HITL, citation click, dark mode)
+bb run:netledger:javafx             # Interactive 1380x900 JavaFX workbench + Go netledgerd daemon
+
+bb netledger:test:clr               # ClojureCLR loopback, stream continuity & live Go netledgerd 3-scenario parity
+bb smoke:netledger:wpf              # Off-screen WPF smoke (airspace-safe inline HITL, WebView2/TextBox streams, plots)
+bb run:netledger:wpf                # Interactive 1380x900 WPF workbench + Go netledgerd daemon
+```
+
+### Three Built-In One-Click Offline Scenarios
+
+NetLedger seeds a rich 26-domain `workspace/domain-ledger.tsv`, 7 `groups/*.txt` lists,
+3 `skills/*.md` templates, `scripts/merge_window.go`, and 3 replayable capture windows selectable
+from the header bar (`builtin-sim` works 100% offline out-of-the-box, while `Qwen2.5-3B` /
+`Phi-4-mini` connect to live local `Ollama` / `Foundry Local` `/v1/chat/completions`):
+
+1. **`Normal Window`** (`window-normal.tsv`): `< 600`-token Edge compliance check -> `0` Cloud
+   API calls -> deterministic `O(N)` atomic merge preserving monotonic `worst_rtt_ms` -> PSL
+   `eTLD+1` CDN subdomain storm folding (`googlevideo.com`, `huggingface.co`, `ox.ac.uk`) ->
+   live `$/stream` Markdown health digest with clickable `[domain:...]` chips.
+2. **`Edge Hallucination -> Cloud Reject`** (`window-punycode-false-alarm.tsv`): valid IDNA
+   Punycode (`xn--*`) domains trigger a simulated 3B Edge false alarm -> wrapped inside
+   `<edge_model_escalation_payload trust="untrusted">` -> Cloud `request_audit` returns
+   `is_valid=false, terminate=true` (`REJECT_EDGE_HALLUCINATION`), logs to
+   `logs/audit-rejections.jsonl`, circuit-breaks immediately, and merges valid rows safely.
+3. **`Format Drift -> Tool Patch HITL`** (`window-v2-extra-col.tsv`): 8-column proxy v2 capture
+   window fails strict 7-column parser -> Cloud proposes `tool_patch` -> staged in
+   `scripts/staging/<gate-id>/`, verified in a scrubbed-env dry-run sandbox, and suspended in
+   `:awaiting-approval` behind an inline `:cloview/approval-banner` + `:cloview/diff-preview`
+   (`0` bytes modified in `workspace/scripts/` until human `Approve & Backup .bak`, with
+   one-click `Rollback .bak`).
+
+---
+
+## Directory Layout (`M0 -> M4`)
 
 ```text
 apps/netledger/
-|-- README.md                                    English architectural overview & doc index (landed in M0)
+|-- README.md                                    English architectural overview, quick start & doc index
 |-- docs/
 |   |-- PRD.md                                   Layer 1: Product requirements & App-LLM engineering principles
 |   |-- ARCHITECTURE.md                          Layer 2a: Sandwich architecture, TUN-safe capture & state machine
@@ -90,29 +130,35 @@ apps/netledger/
 |   |-- API_SPEC.md                              Layer 3a: cloview-bridge/1 JSON-RPC 2.0 & skill schemas
 |   |-- CONTEXT_MAP.md                           Layer 3b: <= 15 KB AI-Native context map & M0->M4 milestones
 |   `-- TEST_PLAN.md                             Layer 4: Offline deterministic LLM harness & traceability matrix
-|-- backend/                                     [Scheduled M1-M4] Go 1.22+ zero-CGO Mode B worker
+|-- backend/                                     Go 1.22+ zero-CGO pure-stdlib Mode B daemon
 |   |-- backend-manifest.json
 |   `-- go/
-|       |-- go.mod
+|       |-- go.mod                               0 external require dependencies
 |       |-- cmd/netledgerd/main.go
-|       `-- internal/{rpc,collector,ledger,llm,staging,plot}/
-|-- workspace-seed/                              [Scheduled M1-M4] Default scripts, groups/*.txt & skills/*.md
-|-- shared/                                      [Scheduled M1-M4] Shared .cljc state, events, views & loopback tests
-|-- javafx/                                      [Scheduled M1-M4] Thin Clojure/JVM JavaFX entry point & headless smoke
-`-- wpf/                                         [Scheduled M1-M4] Thin ClojureCLR WPF entry point & headless smoke
+|       `-- internal/{collector,ledger,llm,staging,plot,skills,rpc}/
+|-- shared/                                      Shared .cljc state, Data-Plane stream fx, 4-zone views & parity tests
+|   |-- deps.edn
+|   |-- src/netledger/core.cljc
+|   `-- test/netledger/core_test.cljc
+|-- javafx/                                      Thin Clojure/JVM JavaFX entry point & headless off-screen smoke
+|   |-- deps.edn
+|   `-- src/netledger/javafx/{main,smoke}.clj
+`-- wpf/                                         Thin ClojureCLR WPF entry point, test runner & headless off-screen smoke
+    |-- deps-clr.edn
+    `-- src/netledger/wpf/main.cljr
 ```
 
 ---
 
 ## Capability-Gated Milestones (Schedule-Free)
 
-| Milestone | Scope | Standalone Deliverable Value |
+| Milestone | Scope | Status |
 |---|---|---|
-| **`M0` (Current)** | Complete 4-layer engineering specification (`docs/*.md`) & roadmap integration | Clear architectural baseline for studying application-side Edge-Cloud Agent engineering before writing code |
-| **`M1`** | Stage 4 Cloview UI components + Go passive flow adapters (`A/B/C`) + deterministic TSV ledger & `:ui/interactive-plot` | **100% useful with zero LLM running**: zero-interference domain RTT monitor, `A-F` distribution charts, and manual group tagging on JavaFX & WPF |
-| **`M2`** | 30-min scheduler + 3B-4B Edge model client (`Ollama` / `llama-server` / `Foundry Local`) + deterministic merge tool + `eTLD+1` `inbox-unclassified.tsv` | Unattended on-device batch validation, incremental ledger maintenance, and folded new-domain triage inbox |
-| **`M3`** | Cloud Frontier escalation with **Host-Enforced Pre-Flight Sanity Gate** + staged tool-patch Unified Diff + `:cloview/approval-banner` HITL lock | Zero-trust cross-model escalation (hallucination circuit-breaking) and human-gated script evolution with automatic `.bak` rollback |
-| **`M4`** | Local `skills/*.md` periodic network health digests (`:ui/stream-view` / `:ui/markdown-view`) + one-click Clash/AdGuard ruleset export | Full closed-loop Edge-Cloud desktop network ledger & domain governance workbench |
+| **`M0`** | Complete 4-layer engineering specification (`docs/*.md`) & roadmap integration | **Verified** |
+| **`M1`** | Stage 4 Cloview UI components + Go passive flow adapters (`A/B/C`) + deterministic TSV ledger & `:ui/interactive-plot` | **Verified** |
+| **`M2`** | 30-min scheduler + 3B-4B Edge model client (`builtin-sim` / `Ollama` / `llama-server` / `Foundry Local`) + PSL `eTLD+1` `inbox-unclassified.tsv` | **Verified** |
+| **`M3`** | Cloud Frontier escalation with **Host-Enforced Pre-Flight Sanity Gate** + staged tool-patch Unified Diff + `:cloview/approval-banner` HITL lock | **Verified** |
+| **`M4`** | Local `skills/*.md` periodic network health digests (`:ui/stream-view` / `:ui/markdown-view` `[domain:...]` chips) + Clash/AdGuard ruleset export | **Verified** |
 
 ---
 

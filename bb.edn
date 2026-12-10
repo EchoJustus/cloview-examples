@@ -70,6 +70,24 @@
              (apply clojure {:extra-env extra-env} "-M:run-fund-javafx" args)
              (apply clojure "-M:run-fund-javafx" args)))}
 
+  netledger:backend:build
+  {:doc "Compile zero-CGO Go Mode B daemon -> apps/netledger/backend/out/netledgerd[.exe] (pass --test to also run go test ./...)"
+   :task (x/netledger-backend-build! (boolean (some #{"--test"} *command-line-args*)))}
+
+  netledger:test
+  {:doc "NetLedger loopback, stream continuity & live Go netledgerd parity tests on the JVM -> verify/out/netledger-jvm-tests.json"
+   :depends [netledger:backend:build]
+   :task (clojure "-M:netledger-test" "--out" "verify/out/netledger-jvm-tests.json")}
+
+  smoke:netledger:javafx
+  {:doc "Off-screen JavaFX smoke of NetLedger -> verify/out/netledger-jvm-smoke.json"
+   :task (clojure "-M:smoke-netledger-javafx" "verify/out/netledger-jvm-smoke.json")}
+
+  run:netledger:javafx
+  {:doc "NetLedger Edge-Cloud Domain Ledger Watchdog on JavaFX (interactive + Go netledgerd)"
+   :depends [netledger:backend:build]
+   :task (clojure "-M:run-netledger-javafx")}
+
   wpf:sync
   {:doc "Stage cloview-core's and the apps' .clj/.cljc/.cljr sources into target/clr-src"
    :task (x/wpf-sync!)}
@@ -141,6 +159,21 @@
    :depends [wpf:build]
    :task (apply x/wpf-run-fund! *command-line-args*)}
 
+  netledger:test:clr
+  {:doc "NetLedger loopback, stream continuity & live Go netledgerd parity tests on ClojureCLR -> verify/out/netledger-clr-tests.json"
+   :depends [netledger:backend:build wpf:build]
+   :task (x/wpf-run! "--ns" "netledger.wpf.main" "--run-tests" "--out" "verify/out/netledger-clr-tests.json")}
+
+  smoke:netledger:wpf
+  {:doc "Off-screen WPF smoke of NetLedger -> verify/out/netledger-clr-wpf-smoke.json"
+   :depends [wpf:build]
+   :task (x/wpf-run! "--ns" "netledger.wpf.main" "--headless-smoke" "--out" "verify/out/netledger-clr-wpf-smoke.json")}
+
+  run:netledger:wpf
+  {:doc "NetLedger Edge-Cloud Domain Ledger Watchdog on WPF (interactive + Go netledgerd). Extra args go to CloViewHost"
+   :depends [netledger:backend:build wpf:build]
+   :task (apply x/wpf-run! "--ns" "netledger.wpf.main" *command-line-args*)}
+
   flutter:check
   {:doc "Check that Flutter >= 3.35 is on PATH (ClojureDart 0.9.20261002 requirement)"
    :task (x/check-flutter!)}
@@ -180,8 +213,9 @@
                 "-File" "verify/run-windows-checks.ps1" *command-line-args*)}
 
   clean
-  {:doc "Remove target/ and verify/out/"
+  {:doc "Remove target/, apps/netledger/backend/out/, and verify/out/"
    :task (do (babashka.fs/delete-tree "target")
+             (babashka.fs/delete-tree "apps/netledger/backend/out")
              (babashka.fs/delete-tree "verify/out")
              (babashka.fs/create-dirs "verify/out")
              (spit "verify/out/.gitkeep" ""))}}}

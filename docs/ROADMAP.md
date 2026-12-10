@@ -4,7 +4,7 @@ Roadmap and engineering specification for Stage 4 of **`cloview-examples`** (MIT
 structured as a **two-phase stepping-stone progression (`Stage 4A -> Stage 4B`)** across
 native **JavaFX (`Clojure/JVM`)** and **WPF (`ClojureCLR`)** desktop hosts:
 
-- **`Stage 4A` — Precursor Edge-Cloud Desktop Utility (`M0` Specification Landed in [`apps/netledger/`](../apps/netledger))**:
+- **`Stage 4A` — Precursor Edge-Cloud Desktop Utility (`M0 -> M4` Implemented & Verified in [`apps/netledger/`](../apps/netledger))**:
   **`apps/netledger` — Local Network Flow & Plain-Text Domain Ledger Edge-Cloud Watchdog**,
   pairing a shared `.cljc` workbench with a lightweight, zero-CGO **Go (`1.22+`) Mode B
   backend**.
@@ -37,7 +37,7 @@ single monolithic leap, Stage 4 advances in two deliberate phases:
 
 | Phase | Application | Mode B Backend | Storage & Domain | Current Status |
 |---|---|---|---|---|
-| **`Stage 4A` (Stepping-Stone Precursor)** | **[`apps/netledger`](../apps/netledger)** — Local Network Flow & Plain-Text Domain Ledger Edge-Cloud Watchdog | **Go (`1.22+`, zero-CGO)** single-binary daemon (`cloview-bridge/1` stdio) | Git-friendly plain-text TSV (`domain-ledger.tsv`, `inbox-unclassified.tsv`) + Clash/AdGuard-ready `groups/*.txt` + `skills/*.md` | **`M0` 4-layer spec landed** in [`apps/netledger/docs/`](../apps/netledger/docs); ready for `M1 -> M4` build |
+| **`Stage 4A` (Stepping-Stone Precursor)** | **[`apps/netledger`](../apps/netledger)** — Local Network Flow & Plain-Text Domain Ledger Edge-Cloud Watchdog | **Go (`1.22+`, zero-CGO)** single-binary daemon (`cloview-bridge/1` stdio) | Git-friendly plain-text TSV (`domain-ledger.tsv`, `inbox-unclassified.tsv`) + Clash/AdGuard-ready `groups/*.txt` + `skills/*.md` | **`M0 -> M4` complete & verified** on JavaFX & ClojureCLR WPF |
 | **`Stage 4B` (Full Knowledge-Base Flagship)** | **`apps/nexus`** — Local Research & Workspace Knowledge Agent | **ClojureCLR (`.NET 10`)** worker (`cloview-bridge/1` stdio) | Single-file SQLite (`WAL` + FTS5 BM25 + `bge-m3` float32 RRF), PDF citation graph, `inbox/` watcher, 5-layer `.NET`/`bb` sandbox | Roadmap & 4-layer architecture baseline defined in §3-§6 below (scheduled after Stage 4A) |
 
 **Why `Stage 4A` (`apps/netledger`) comes before `Stage 4B` (`apps/nexus`)**:
@@ -63,7 +63,7 @@ single monolithic leap, Stage 4 advances in two deliberate phases:
 
 ---
 
-## 2. Stage 4A Specification Summary: `apps/netledger` (`M0` Landed)
+## 2. Stage 4A Implementation & Specification Summary: `apps/netledger` (`M0 -> M4` Complete)
 
 The complete 4-layer `M0` engineering suite for **`apps/netledger`** is available under
 [`apps/netledger/`](../apps/netledger):

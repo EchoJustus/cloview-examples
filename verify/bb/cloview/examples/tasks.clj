@@ -31,7 +31,8 @@
   ["apps/fitness/shared/src" "apps/fitness/shared/test" "apps/fitness/wpf/src"
    "apps/quant/shared/src" "apps/quant/shared/test" "apps/quant/wpf/src"
    "apps/analytics/shared/src" "apps/analytics/shared/test" "apps/analytics/wpf/src"
-   "apps/fund/shared/src" "apps/fund/shared/test" "apps/fund/wpf/src"])
+   "apps/fund/shared/src" "apps/fund/shared/test" "apps/fund/wpf/src"
+   "apps/netledger/shared/src" "apps/netledger/shared/test" "apps/netledger/wpf/src"])
 
 (def clr-source-dirs
   "Everything CloViewHost needs: cloview-core's module sources and verification helpers
@@ -106,6 +107,50 @@
   `CLOVIEW_BACKEND` and forwarding remaining host flags (such as `--repl 5555`)."
   [& raw-args]
   (wpf-run-backend-ns! "fund.wpf.main" raw-args))
+
+;; ---------------------------------------------------------------------------
+;; Go (Stage 4A NetLedger zero-CGO Mode B daemon)
+
+(defn- resolve-go-env
+  "Build a clean Go toolchain environment map:
+    - dynamically repairs stale GOROOT when `<GOROOT>/pkg/tool` does not exist by deriving
+      the parent of `bin/go[.exe]` on PATH;
+    - enforces `CGO_ENABLED=0`;
+    - isolates GOPATH and GOCACHE under `V:\\Packages\\Golang` when present on Windows."
+  [go-bin]
+  (let [cur-goroot (System/getenv "GOROOT")
+        valid-goroot? (and (not (str/blank? cur-goroot))
+                           (fs/exists? (fs/path cur-goroot "pkg" "tool")))
+        derived-goroot (when-not valid-goroot?
+                         (some-> go-bin fs/real-path fs/parent fs/parent str))
+        v-pkg-root "V:\\Packages\\Golang"
+        has-v-pkg? (and t/windows? (fs/exists? v-pkg-root))]
+    (cond-> {"CGO_ENABLED" "0"}
+      (seq derived-goroot) (assoc "GOROOT" derived-goroot)
+      has-v-pkg? (assoc "GOPATH" v-pkg-root
+                        "GOCACHE" (str v-pkg-root "\\cache")))))
+
+(defn netledger-backend-build!
+  "Compile `apps/netledger/backend/go/cmd/netledgerd` with `CGO_ENABLED=0` into
+  `apps/netledger/backend/out/netledgerd.exe` on Windows (`netledgerd` on POSIX).
+  When `run-go-tests?` is true, runs `go test ./...` first."
+  ([] (netledger-backend-build! false))
+  ([run-go-tests?]
+   (let [go-bin (or (some-> (fs/which "go") str)
+                    (when (and t/windows? (fs/exists? "C:\\Program Files\\Go\\bin\\go.exe"))
+                      "C:\\Program Files\\Go\\bin\\go.exe"))]
+     (when-not go-bin
+       (throw (ex-info "Go toolchain (`go`) not found on PATH. Install Go 1.22+ to build netledgerd." {})))
+     (let [go-dir (str (fs/absolutize "apps/netledger/backend/go"))
+           out-dir (fs/absolutize "apps/netledger/backend/out")
+           _ (fs/create-dirs out-dir)
+           bin-name (if t/windows? "netledgerd.exe" "netledgerd")
+           out-bin (str (fs/path out-dir bin-name))
+           extra-env (resolve-go-env go-bin)]
+       (when run-go-tests?
+         (p/shell {:dir go-dir :extra-env extra-env} go-bin "test" "./..."))
+       (p/shell {:dir go-dir :extra-env extra-env} go-bin "build" "-o" out-bin "./cmd/netledgerd")
+       out-bin))))
 
 ;; ---------------------------------------------------------------------------
 ;; Flutter
