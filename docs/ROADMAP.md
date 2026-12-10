@@ -1,9 +1,17 @@
-# Stage 4 Flagship Agent Roadmap & AI-Native Engineering Standard
+# Stage 4 Agentic Workbench Roadmap (Stage 4A -> Stage 4B) & AI-Native Engineering Standard
 
-Roadmap and engineering specification for Stage 4 of **`cloview-examples`** (MIT-licensed):
-building **`apps/nexus` — Local Research & Workspace Knowledge Agent**, a native desktop
-workbench on **JavaFX (`Clojure/JVM`)** and **WPF (`ClojureCLR`)** backed by a decoupled
-**ClojureCLR (`.NET 10`) Mode B engine**.
+Roadmap and engineering specification for Stage 4 of **`cloview-examples`** (MIT-licensed),
+structured as a **two-phase stepping-stone progression (`Stage 4A -> Stage 4B`)** across
+native **JavaFX (`Clojure/JVM`)** and **WPF (`ClojureCLR`)** desktop hosts:
+
+- **`Stage 4A` — Precursor Edge-Cloud Desktop Utility (`M0` Specification Landed in [`apps/netledger/`](../apps/netledger))**:
+  **`apps/netledger` — Local Network Flow & Plain-Text Domain Ledger Edge-Cloud Watchdog**,
+  pairing a shared `.cljc` workbench with a lightweight, zero-CGO **Go (`1.22+`) Mode B
+  backend**.
+- **`Stage 4B` — Full Knowledge-Base Flagship (Scheduled After Stage 4A)**:
+  **`apps/nexus` — Local Research & Workspace Knowledge Agent**, pairing a shared `.cljc`
+  workbench with a decoupled **ClojureCLR (`.NET 10`) Mode B engine** over SQLite FTS5 +
+  vector RRF hybrid retrieval and a 5-layer `.NET` / `bb` script sandbox.
 
 ---
 
@@ -21,12 +29,77 @@ bridge, interactive visualization tiers, and offline licensing across four runna
 | **[`apps/analytics`](../apps/analytics)** | Live-switchable **R**, **Scicloj**, and **Python 3** Mode B workers (`:backend/stop` single-process discipline), Tier 1 60-120 fps `:ui/interactive-plot` brushing + Tier 2 `:ui/webview` islands | JavaFX, WPF |
 | **[`apps/fund`](../apps/fund)** | Zero-lookahead 8-step quant signal desk across **Scicloj**, **R**, and **Python 3**, **3-chart synchronized X-axis date-range zooming**, CN/Global crawlers, and CSV import/export | JavaFX, WPF |
 
-### 1.2 Stage 4 Flagship Vision: `apps/nexus` (MIT-Licensed)
+### 1.2 Two-Phase Stepping-Stone Strategy (`Stage 4A -> Stage 4B`)
+
+Rather than coupling brand-new Stage 4 UI primitives (`cloview-core/docs/COMPONENTS.md` §6),
+multi-tier Edge-Cloud agent orchestration, and heavy multi-modal knowledge indexing into a
+single monolithic leap, Stage 4 advances in two deliberate phases:
+
+| Phase | Application | Mode B Backend | Storage & Domain | Current Status |
+|---|---|---|---|---|
+| **`Stage 4A` (Stepping-Stone Precursor)** | **[`apps/netledger`](../apps/netledger)** — Local Network Flow & Plain-Text Domain Ledger Edge-Cloud Watchdog | **Go (`1.22+`, zero-CGO)** single-binary daemon (`cloview-bridge/1` stdio) | Git-friendly plain-text TSV (`domain-ledger.tsv`, `inbox-unclassified.tsv`) + Clash/AdGuard-ready `groups/*.txt` + `skills/*.md` | **`M0` 4-layer spec landed** in [`apps/netledger/docs/`](../apps/netledger/docs); ready for `M1 -> M4` build |
+| **`Stage 4B` (Full Knowledge-Base Flagship)** | **`apps/nexus`** — Local Research & Workspace Knowledge Agent | **ClojureCLR (`.NET 10`)** worker (`cloview-bridge/1` stdio) | Single-file SQLite (`WAL` + FTS5 BM25 + `bge-m3` float32 RRF), PDF citation graph, `inbox/` watcher, 5-layer `.NET`/`bb` sandbox | Roadmap & 4-layer architecture baseline defined in §3-§6 below (scheduled after Stage 4A) |
+
+**Why `Stage 4A` (`apps/netledger`) comes before `Stage 4B` (`apps/nexus`)**:
+
+1. **Isolates Stage 4 UI & streaming validation from retrieval-engine complexity**:
+   `apps/netledger` exercises every core Stage 4 Cloview component — `:ui/markdown-view`,
+   `:ui/stream-view` + `cloview.core.stream` (Control-Plane `store` vs Data-Plane `:seq`
+   streaming across `:markdown` and native `:log` modes), `:cloview/task-steps`,
+   airspace-safe inline `:cloview/approval-banner`, and `:cloview/diff-preview` — over
+   transparent, diffable plain-text files before introducing PDF extraction, OpenAlex/arXiv
+   citation graphs, SQLite FTS5, and embedding RRF.
+2. **Proves disciplined application-side Edge-Cloud LLM governance in miniature**:
+   establishes the **"Sandwich Architecture"** (deterministic Go capture & atomic `O(N)` TSV
+   merging around a `< 600`-token 30-minute scheduled **3B-4B Edge dispatcher**), a
+   **Host-Enforced Cloud Pre-Flight Sanity Gate** (`request_audit` circuit-breaking Edge
+   hallucinations or prompt injections with `REJECT_INVALID_REQUEST`), and **mandatory HITL
+   diff approval** before any existing parser/merge script can be modified.
+3. **Delivers an immediately useful `< 25 MB` everyday desktop utility**:
+   coexists at 100% zero interference with TUN-mode Clash / Mihomo / Sing-box (never touching
+   OS proxy settings or kernel drivers, and defeating the `198.18.0.0/15` `fake-ip` `< 1 ms`
+   loopback RTT trap) and remains 100% functional as a domain RTT monitor even at `M1` with
+   zero LLM running.
+
+---
+
+## 2. Stage 4A Specification Summary: `apps/netledger` (`M0` Landed)
+
+The complete 4-layer `M0` engineering suite for **`apps/netledger`** is available under
+[`apps/netledger/`](../apps/netledger):
+
+- **Overview & Milestone Index**: [`apps/netledger/README.md`](../apps/netledger/README.md)
+- **Layer 1 — Product & App-Side LLM Principles**: [`apps/netledger/docs/PRD.md`](../apps/netledger/docs/PRD.md)
+  (`PRD-001` .. `PRD-016`: 5-dimension comparison of embedded application agents vs general
+  interactive coding/desktop agents, 30-minute 4-task batch loop, handshake/first-byte
+  `rtt_ms` vs session duration, `A-F` latency rubric, and 4-zone JavaFX/WPF UI state matrix)
+- **Layer 2a — Architecture & TUN-Safe Capture**: [`apps/netledger/docs/ARCHITECTURE.md`](../apps/netledger/docs/ARCHITECTURE.md)
+  (`ARCH-001` .. `ARCH-008`: Sandwich Architecture responsibility boundaries, Control/Data
+  plane split, TUN `fake-ip` trap analysis, 3-adapter Go passive collector, and 4-step batch
+  state-machine sequence diagrams)
+- **Layer 2b — Technical Design, Prompts & ADRs**: [`apps/netledger/docs/TECH_DESIGN.md`](../apps/netledger/docs/TECH_DESIGN.md)
+  (`ADR-001` .. `ADR-006`, `PROMPT-EDGE-01`, `PROMPT-CLOUD-01`: TSV/`groups/*.txt` schemas,
+  `tmp -> fsync -> rename` atomic merge, PSL `eTLD+1` folding, 3B-4B Edge model guide,
+  Host-Enforced Pre-Flight Sanity Envelope, and staged tool-patch dry-run sandbox)
+- **Layer 3a — JSON-RPC & Bridge Contracts**: [`apps/netledger/docs/API_SPEC.md`](../apps/netledger/docs/API_SPEC.md)
+  (`RPC-001` .. `RPC-012`, `backend-manifest.json`, `$/progress` & `$/stream`, `window.cloview`,
+  and `skills/*.md` frontmatter)
+- **Layer 3b — `<= 15 KB` AI Context Map**: [`apps/netledger/docs/CONTEXT_MAP.md`](../apps/netledger/docs/CONTEXT_MAP.md)
+  (schedule-free `M0 -> M4` slices, 8 immutable invariants, and 30-second session handoff)
+- **Layer 4 — Offline Deterministic Test Plan**: [`apps/netledger/docs/TEST_PLAN.md`](../apps/netledger/docs/TEST_PLAN.md)
+  (`TST-001` .. `TST-018`: `MockOpenAIServer` recorded replay, TUN `fake-ip` guards, Cloud
+  `REJECT_INVALID_REQUEST` circuit-breaker tests, HITL script-lock tests, and full traceability)
+
+---
+
+## 3. Stage 4B Flagship Vision: `apps/nexus` (Scheduled After Stage 4A, MIT-Licensed)
 
 Modern technical knowledge workers — researchers synthesizing dozens of local PDFs and
 engineers auditing unfamiliar repositories — face a gap between heavyweight Electron chat
-wrappers and cloud-only SaaS notebooks. **`apps/nexus` — Local Research & Workspace Knowledge
-Agent** bridges that gap as an MIT-licensed reference desktop application that:
+wrappers and cloud-only SaaS notebooks. Building directly on the Stage 4 UI components and
+Edge-Cloud HITL patterns proven in Stage 4A (`apps/netledger`), **`apps/nexus` — Local
+Research & Workspace Knowledge Agent** bridges that gap as an MIT-licensed reference desktop
+application that:
 
 1. Exercises every **Stage 4 component** pre-allocated in `cloview-core/docs/COMPONENTS.md` §6:
    - `:ui/markdown-view` (theme-synchronized hybrid Markdown + sanitized HTML + KaTeX viewer);
@@ -41,12 +114,12 @@ Agent** bridges that gap as an MIT-licensed reference desktop application that:
    Frontier escalation, declarative `rules/*.md` and `skills/*/SKILL.md` bundles, native `.NET
    System.IO` indexing + single-file SQLite hybrid retrieval, and a 5-layer lightweight
    `.NET` / `bb` (`Babashka`) script sandbox.
-3. Establishes a **schedule-free, milestone-driven AI-Native engineering standard** (`M0` ->
+3. Follows the same **schedule-free, milestone-driven AI-Native engineering standard** (`M0` ->
    `M4`) backed by a mandatory 4-layer documentation suite under `apps/nexus/docs/`.
 
 ---
 
-## 2. Dual-Domain Product Abstraction (Academic Papers & Software Repositories in One Kernel)
+### 3.1 Dual-Domain Product Abstraction (Academic Papers & Software Repositories in One Kernel)
 
 Rather than splitting literature review and codebase auditing into separate storage engines,
 `apps/nexus` models both domains over **one unified 4-table single-file SQLite schema**:
@@ -64,7 +137,7 @@ Rather than splitting literature review and codebase auditing into separate stor
    `external_id`, `title`, `year`, `cited_by_local_count`, `relevance_score`, `oa_url`,
    `state` `'suggested' | 'queued_for_inbox' | 'claimed' | 'dismissed'`).
 
-### 2.1 Domain Mode A — Local Paper Corpus & Literature Synthesis
+#### 3.1.1 Domain Mode A — Local Paper Corpus & Literature Synthesis
 
 - **Local PDF ingestion & API-backed citation graph**: extracts structured full text and page
   anchors from local PDFs, detects DOIs and `arXiv:YYMM.NNNNN` identifiers, and enriches
@@ -83,7 +156,7 @@ Rather than splitting literature review and codebase auditing into separate stor
   `resolved_local = 1` on all inbound `citations` edges, and offers one-click incremental
   re-synthesis of affected review sections.
 
-### 2.2 Domain Mode B — Local Codebase & Project Knowledge Curation
+#### 3.1.2 Domain Mode B — Local Codebase & Project Knowledge Curation
 
 - **Module & documentation indexing**: scans source trees (`.clj`, `.cljc`, `.cljr`, `.cs`,
   `.java`, `.py`, `.R`, `.md`), chunking by namespace/class/function boundaries and extracting
@@ -95,7 +168,7 @@ Rather than splitting literature review and codebase auditing into separate stor
 
 ---
 
-## 3. Architecture: Cloview Shared Frontend (`JavaFX` + `ClojureCLR WPF`) × ClojureCLR (`.NET 10`) Mode B Backend
+## 4. Stage 4B Architecture: Cloview Shared Frontend (`JavaFX` + `ClojureCLR WPF`) × ClojureCLR (`.NET 10`) Mode B Backend
 
 ```mermaid
 flowchart LR
@@ -129,7 +202,7 @@ flowchart LR
   RPC -- "$/progress (Control) & $/stream (Data chunks)" --> GUI
 ```
 
-### 3.1 Frontend Workbench (`apps/nexus/shared/*.cljc` -> `javafx/` & `wpf/`)
+### 4.1 Frontend Workbench (`apps/nexus/shared/*.cljc` -> `javafx/` & `wpf/`)
 
 The desktop window is organized into a responsive three-zone workbench wrapped in slice-keyed
 `cloview.core.memo/memo-view` boundaries:
@@ -165,7 +238,7 @@ states, corpus summaries, active `:stream-id`, HITL prompt). High-frequency `$/s
 and log deltas route directly into `cloview.core.stream` at 30-60 Hz coalesced batches,
 eliminating per-token hiccup normalization and keeping UI input latency under `1 ms`.
 
-### 3.2 Backend Engine (`apps/nexus/backend/clr/` — `.NET 10` / ClojureCLR Mode B Worker)
+### 4.2 Backend Engine (`apps/nexus/backend/clr/` — `.NET 10` / ClojureCLR Mode B Worker)
 
 Communicates with both the JavaFX and WPF frontends over `cloview-bridge/1` JSON-RPC 2.0
 (`stdin`/`stdout`), keeping heavy I/O, SQLite, and model streaming 100% isolated from the GUI:
@@ -233,9 +306,9 @@ Communicates with both the JavaFX and WPF frontends over `cloview-bridge/1` JSON
 
 ---
 
-## 4. Agile, Disciplined, AI-Native Project Management Standard (Schedule-Free, Milestone-Driven)
+## 5. Agile, Disciplined, AI-Native Project Management Standard (Schedule-Free, Milestone-Driven)
 
-### 4.1 Schedule-Free, Capability-Gated Milestones (`M0` -> `M4`)
+### 5.1 Schedule-Free, Capability-Gated Milestones (`M0` -> `M4`)
 
 `cloview-examples` operates with **zero calendar deadlines** ("no fixed schedule; advance
 whenever time permits"). Work is partitioned into **five self-contained, shippable milestones**
@@ -250,7 +323,7 @@ immediately usable on its own:
 | **`M3` — 5-Layer `.NET` / `bb` Script Sandbox & HITL Gate** | Add the lightweight `.NET` / ClojureCLR & `bb` (`babashka.fs`) script runner with all 5 sandbox guardrails (`SBX-001..005`), bottom `:log` drawer, and airspace-safe `:cloview/approval-banner`. | Safe, auditable local tool & script execution with live console tailing and human approval gates. |
 | **`M4` — Cloud Frontier Router & Closed-Loop Discovery** | Add pre-flight token estimator + Cloud Frontier escalation router, clickable `[doc:id]` / `[ext:arxiv]` WebView-to-Store citation navigation, `candidate_queue` ranking, and `inbox/` auto-claim incremental re-synthesis. | Complete closed-loop hybrid Edge + Cloud literature synthesis and codebase architecture desk. |
 
-### 4.2 AI-Native Engineering Practices
+### 5.2 AI-Native Engineering Practices
 
 Because development proceeds opportunistically across weeks or months with intermittent human
 and AI coding sessions, `apps/nexus` enforces four practices that eliminate context rot:
@@ -276,7 +349,7 @@ and AI coding sessions, `apps/nexus` enforces four practices that eliminate cont
 
 ---
 
-## 5. Mandatory 4-Layer Documentation Specification for `apps/nexus/docs/`
+## 6. Mandatory 4-Layer Documentation Specification for `apps/nexus/docs/` (Stage 4B)
 
 Before `M1` application code begins, `apps/nexus/docs/` must populate the four documentation
 layers below:
@@ -291,7 +364,7 @@ apps/nexus/docs/
 └── TEST_PLAN.md        # Layer 4: Traceability matrix, Mock-SSE, sandbox security & GUI smokes
 ```
 
-### 5.1 Layer 1 — Product Layer (`apps/nexus/docs/PRD.md`)
+### 6.1 Layer 1 — Product Layer (`apps/nexus/docs/PRD.md`)
 
 Required sections and checklists:
 
@@ -314,7 +387,7 @@ Required sections and checklists:
 - **Numbered Acceptance Criteria (`PRD-001` .. `PRD-020`)**: measurable pass/fail criteria
   referenced directly by `TEST_PLAN.md`.
 
-### 5.2 Layer 2 — Technical Layer (`apps/nexus/docs/ARCHITECTURE.md` & `TECH_DESIGN.md`)
+### 6.2 Layer 2 — Technical Layer (`apps/nexus/docs/ARCHITECTURE.md` & `TECH_DESIGN.md`)
 
 Required sections and schemas:
 
@@ -338,7 +411,7 @@ Required sections and schemas:
   - **Edge / Cloud Router State Machine**: structured JSON plan schema, token budget estimator,
     retry/fallback transitions, and **`ADR-NNN` Architecture Decision Record table**.
 
-### 5.3 Layer 3 — Collaboration & Contract Layer (`apps/nexus/docs/API_SPEC.md` & `CONTEXT_MAP.md`)
+### 6.3 Layer 3 — Collaboration & Contract Layer (`apps/nexus/docs/API_SPEC.md` & `CONTEXT_MAP.md`)
 
 Required contracts and schemas:
 
@@ -375,7 +448,7 @@ Required contracts and schemas:
     portability/airspace rules, and a 5-step **Session Start / Session Handoff Protocol** for
     developers and AI agents.
 
-### 5.4 Layer 4 — Verification & Testing Layer (`apps/nexus/docs/TEST_PLAN.md`)
+### 6.4 Layer 4 — Verification & Testing Layer (`apps/nexus/docs/TEST_PLAN.md`)
 
 Required verification suites and matrices:
 

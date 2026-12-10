@@ -78,6 +78,7 @@ cloview-examples/
 │   ├── analytics/                 Stage 3+ polyglot analytics workbench: R / Scicloj / Python Mode B workers (javafx + wpf)
 │   ├── fitness/                   the flagship app: shared .cljc app + javafx / wpf (+ frozen flutter)
 │   ├── fund/                      Stage 3+ quant signal & 3-chart synced zoom desk: Scicloj / R / Python + CN/Global crawlers
+│   ├── netledger/                 Stage 4A Edge-Cloud network domain ledger (Go Mode B): M0 4-layer design suite in docs/
 │   └── quant/                     Mode B Java backend (cloview.bridge) + metered trial & ES256 unlock (cloview.licensing)
 ├── benchmarks/
 │   └── fitness-baseline/          the fitness app's frozen acceptance package (docs, oracles, fixtures, tools)
@@ -85,7 +86,7 @@ cloview-examples/
 │   ├── FITNESS_CAPABILITY_MAP.md  every benchmark capability: cloview support, status, evidence
 │   ├── FLUTTER_TARGET.md          opt-in, feature-frozen Flutter targets (fitness and quant)
 │   ├── NATIVE_CONTRACTS.md        the fitness app's :ui/native views
-│   └── ROADMAP.md                 Stage 4 flagship agent (apps/nexus) roadmap & 4-layer AI-Native engineering standard
+│   └── ROADMAP.md                 Stage 4A (apps/netledger) -> Stage 4B (apps/nexus) roadmap & 4-layer AI-Native standard
 ├── showcase/                      the community gallery: apps built with cloview elsewhere
 ├── verify/
 │   ├── run-windows-checks.ps1     Windows harness: steps 01–05 and a results zip (-SkipFlutter for JVM+CLR)
@@ -116,23 +117,30 @@ New apps are MIT like the rest of the repository, unless an app needs another li
 
 ## Roadmap
 
-Stage 4 introduces **[`apps/nexus` — Local Research & Workspace Knowledge Agent](docs/ROADMAP.md)**
-(MIT-licensed), pairing a shared `.cljc` workbench on **JavaFX (`Clojure/JVM`)** and **WPF
-(`ClojureCLR`)** with a **ClojureCLR (`.NET 10`) Mode B backend**:
+Stage 4 advances through a **two-phase stepping-stone progression (`Stage 4A -> Stage 4B`)**
+across **JavaFX (`Clojure/JVM`)** and **WPF (`ClojureCLR`)** (MIT-licensed; full specification
+in **[`docs/ROADMAP.md`](docs/ROADMAP.md)**):
 
-- **Stage 4 rich document, streaming & agentic UI**: exercises `:ui/markdown-view` (theme-synced
-  hybrid Markdown + sanitized HTML + KaTeX), `:ui/stream-view` + `cloview.core.stream`
-  (Control-Plane / Data-Plane split with `:seq` continuity across `:markdown` and native `:log`
-  modes), `:cloview/task-steps`, and airspace-safe inline `:cloview/approval-banner`.
-- **Hybrid Edge + Cloud knowledge kernel**: unifies local PDF paper synthesis (OpenAlex /
-  Crossref / arXiv citation graphs + watched `inbox/` auto-claiming) and local codebase
-  auditing over one single-file SQLite FTS5 + embedding RRF store, async Edge SSE (`Ollama` /
-  `llama-server`), Cloud Frontier escalation, local `rules/*.md` & `skills/*/SKILL.md` bundles,
-  and a 5-layer lightweight `.NET` / `bb` (`Babashka`) script sandbox.
+- **Stage 4A — [`apps/netledger` — Local Network Flow & Plain-Text Domain Ledger Edge-Cloud Watchdog](apps/netledger)**
+  (`M0` 4-layer design suite landed in [`apps/netledger/docs/`](apps/netledger/docs)): pairs a
+  shared `.cljc` workbench with a single-binary **Go (`1.22+`, zero-CGO) Mode B backend**.
+  Validates every Stage 4 UI component (`:ui/markdown-view`, `:ui/stream-view` +
+  `cloview.core.stream`, `:cloview/task-steps`, airspace-safe inline
+  `:cloview/approval-banner`, `:cloview/diff-preview`) and disciplined Edge-Cloud governance
+  (TUN-Clash safe `A-F` handshake/first-byte RTT capture, plain-text TSV/`groups/*.txt`
+  ledger, 30-minute scheduled 3B Edge dispatcher, Host-Enforced Cloud Pre-Flight Sanity Gate,
+  mandatory HITL script-patch approval, and `skills/*.md` digests) before adding database or
+  vector-index complexity.
+- **Stage 4B — [`apps/nexus` — Local Research & Workspace Knowledge Agent](docs/ROADMAP.md)**
+  (scheduled after Stage 4A): pairs a shared `.cljc` workbench with a **ClojureCLR (`.NET 10`)
+  Mode B backend**, unifying local PDF paper synthesis (OpenAlex / Crossref / arXiv citation
+  graphs + watched `inbox/` auto-claiming) and local codebase auditing over one single-file
+  SQLite FTS5 + embedding RRF store, async Edge SSE (`Ollama` / `llama-server`), Cloud Frontier
+  escalation, `rules/*.md` & `skills/*/SKILL.md` bundles, and a 5-layer lightweight `.NET` /
+  `bb` (`Babashka`) script sandbox.
 - **Schedule-free, AI-Native engineering standard**: 5 self-contained capability milestones
   (`M0` -> `M4`) governed by a mandatory 4-layer documentation suite (`PRD.md`,
   `ARCHITECTURE.md`, `TECH_DESIGN.md`, `API_SPEC.md`, `CONTEXT_MAP.md`, `TEST_PLAN.md`).
-  Full specification: **[`docs/ROADMAP.md`](docs/ROADMAP.md)**.
 
 ## Working in this repository
 
