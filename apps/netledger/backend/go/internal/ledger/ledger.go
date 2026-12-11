@@ -383,8 +383,11 @@ func ParseWindowFile(path string, opts ParseOptions) (*WindowScanReport, error) 
 }
 
 // DomainRecord represents one authoritative row in domain-ledger.tsv.
+// RootDomain is computed at snapshot query time via ExtractETLDPlusOne without altering
+// the 11-column domain-ledger.tsv on-disk schema.
 type DomainRecord struct {
 	Domain      string   `json:"domain"`
+	RootDomain  string   `json:"root_domain,omitempty"`
 	FirstSeenTS string   `json:"first_seen_ts"`
 	LastSeenTS  string   `json:"last_seen_ts"`
 	LastRTTMs   int      `json:"last_rtt_ms"`

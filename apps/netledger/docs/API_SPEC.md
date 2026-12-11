@@ -143,6 +143,7 @@
     "rows": [
       {
         "domain": "dl.acm.org",
+        "root_domain": "acm.org",
         "first_seen_ts": "2026-11-15T14:20:11+08:00",
         "last_seen_ts": "2026-12-09T20:38:41+08:00",
         "last_rtt_ms": 1845,
@@ -247,14 +248,15 @@
   }
   ```
 
-### `RPC-011` — `groups/apply-tags` 与 `groups/export-ruleset`
+### `RPC-011` — `ledger/classify`（别名 `groups/apply-tags`）与 `groups/export-ruleset`
 
-- **`groups/apply-tags` Params**：
+- **`ledger/classify` / `groups/apply-tags` Params**：
+  支持批量 `assignments` 或单域名快速编辑参数 `{"domain": "dl.acm.org", "groups": ["intl-route-needed"], "replace": true}`。当 `replace: true` 时，对于未包含在 `groups` 中的分组，宿主会同时移除 `groups/*.txt` 中该精确域名及其匹配的父级后缀（如 `acm.org`），从而支持在左栏快速编辑面板中一键取消子域名继承的分组或将 `groups` 清空为 `[]`。
   ```json
   {
     "assignments": [
       { "domain": "semanticscholar.org", "groups": ["cat-research", "intl-route-needed"] },
-      { "domain": "adtrack-example.net", "groups": ["risk-fraud-ads"] }
+      { "domain": "dl.acm.org", "groups": ["intl-route-needed"], "replace": true }
     ]
   }
   ```

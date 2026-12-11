@@ -194,3 +194,53 @@ func TestEndToEndJSONRPC_AllThreeScenariosAndOfflineFallback(t *testing.T) {
 		t.Fatalf("expected nil $/shutdown result, got %+v", rShut)
 	}
 }
+
+func TestClassifyReplaceInheritedGroupsAndRootDomainSnapshot(t *testing.T) {
+	ws := t.TempDir()
+	_, client, cleanup := startInMemoryRPC(t, ws)
+	defer cleanup()
+
+	findRow := func(snapResp map[string]any, dom string) map[string]any {
+		rows := snapResp["result"].(map[string]any)["rows"].([]any)
+		for _, raw := range rows {
+			m := raw.(map[string]any)
+			if m["domain"] == dom {
+				return m
+			}
+		}
+		return nil
+	}
+
+	// 1. Snapshot includes root_domain="acm.org" for dl.acm.org without changing 11-col TSV on disk
+	s1, _ := client.call(1, "ledger/snapshot", map[string]any{"search": "dl.acm.org"})
+	row1 := findRow(s1, "dl.acm.org")
+	if row1 == nil || row1["root_domain"] != "acm.org" {
+		t.Fatalf("expected dl.acm.org with root_domain=acm.org, got %+v", row1)
+	}
+
+	// 2. Replace inherited cat-research on dl.acm.org -> keep only intl-route-needed
+	client.call(2, "ledger/classify", map[string]any{
+		"domain":  "dl.acm.org",
+		"groups":  []string{"intl-route-needed"},
+		"replace": true,
+	})
+	s2, _ := client.call(3, "ledger/snapshot", map[string]any{"search": "dl.acm.org"})
+	row2 := findRow(s2, "dl.acm.org")
+	grps2 := row2["groups"].([]any)
+	if len(grps2) != 1 || grps2[0] != "intl-route-needed" {
+		t.Fatalf("expected [intl-route-needed] after replace:true, got %+v", grps2)
+	}
+
+	// 3. Clear all groups on dl.acm.org to [] -> cleanly unclassified
+	client.call(4, "ledger/classify", map[string]any{
+		"domain":  "dl.acm.org",
+		"groups":  []string{},
+		"replace": true,
+	})
+	s3, _ := client.call(5, "ledger/snapshot", map[string]any{"search": "dl.acm.org"})
+	row3 := findRow(s3, "dl.acm.org")
+	grps3 := row3["groups"].([]any)
+	if len(grps3) != 0 {
+		t.Fatalf("expected empty groups [] after clearing with replace:true, got %+v", grps3)
+	}
+}

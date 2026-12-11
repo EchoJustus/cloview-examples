@@ -181,6 +181,8 @@ type GroupAssignment struct {
 }
 
 // ApplyAssignments updates groups/*.txt atomically and returns the sorted list of modified files.
+// When Replace is true, any existing exact or parent-suffix entry covering a.Domain in groups
+// outside a.Groups is removed so gm.GroupsForDomain(dom, nil) strictly matches a.Groups.
 func (gm *GroupManager) ApplyAssignments(assignments []GroupAssignment) ([]string, error) {
 	dirty := make(map[string]struct{})
 	for _, a := range assignments {
@@ -188,11 +190,27 @@ func (gm *GroupManager) ApplyAssignments(assignments []GroupAssignment) ([]strin
 		if !ok {
 			continue
 		}
+		parts := strings.Split(dom, ".")
+		suffixCands := make([]string, 0, len(parts))
+		for i := 0; i < len(parts)-1; i++ {
+			suffixCands = append(suffixCands, strings.Join(parts[i:], "."))
+		}
 		if a.Replace {
+			wantSet := make(map[string]struct{}, len(a.Groups))
+			for _, g := range a.Groups {
+				slug := strings.TrimSpace(strings.TrimSuffix(g, ".txt"))
+				if slug != "" && slug != "-" {
+					wantSet[slug] = struct{}{}
+				}
+			}
 			for slug, domSet := range gm.Entries {
-				if _, exists := domSet[dom]; exists {
-					delete(domSet, dom)
-					dirty[slug] = struct{}{}
+				if _, wanted := wantSet[slug]; !wanted {
+					for _, cand := range suffixCands {
+						if _, exists := domSet[cand]; exists {
+							delete(domSet, cand)
+							dirty[slug] = struct{}{}
+						}
+					}
 				}
 			}
 		}
@@ -204,9 +222,20 @@ func (gm *GroupManager) ApplyAssignments(assignments []GroupAssignment) ([]strin
 			if _, ok := gm.Entries[slug]; !ok {
 				gm.Entries[slug] = make(map[string]struct{})
 			}
-			if _, exists := gm.Entries[slug][dom]; !exists {
-				gm.Entries[slug][dom] = struct{}{}
-				dirty[slug] = struct{}{}
+			alreadyCovered := false
+			if a.Replace {
+				for _, cand := range suffixCands {
+					if _, exists := gm.Entries[slug][cand]; exists {
+						alreadyCovered = true
+						break
+					}
+				}
+			}
+			if !alreadyCovered {
+				if _, exists := gm.Entries[slug][dom]; !exists {
+					gm.Entries[slug][dom] = struct{}{}
+					dirty[slug] = struct{}{}
+				}
 			}
 		}
 	}

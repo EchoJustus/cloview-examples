@@ -1,3 +1,4 @@
+;; SPDX-License-Identifier: MIT
 (ns netledger.wpf.main
   "NetLedger Edge-Cloud Network Flow & Plain-Text Domain Ledger Watchdog on WPF (ClojureCLR).
   Entry points called by `CloViewHost.exe` with `--ns netledger.wpf.main`:
@@ -9,21 +10,25 @@
             [cloview.bridge :as bridge]
             [cloview.bridge.loopback :as loopback]
             [cloview.bridge.plot :as plot]
+            [cloview.bridge.process :as process]
+            [cloview.core.i18n :as i18n]
             [cloview.core.reconcile :as r]
             [cloview.core.store :as st]
             [cloview.core.stream :as stream]
             [cloview.core.tree :as t]
+            [cloview.fx.clipboard :as clipboard]
             [cloview.verify.report :as report]
             [cloview.verify.test-runner :as test-runner]
             [cloview.wpf.app :as app-clr]
             [cloview.wpf.dispatch :as dispatch]
             [cloview.wpf.interop :as wpf]
             [cloview.wpf.stream-view :as wpf-sv]
-            [netledger.core :as core]))
+            [netledger.core :as core]
+            [netledger.i18n :as nl-i18n]))
 
-(import '[System.Windows DependencyObject Window RoutedEventArgs]
-        '[System.Windows.Controls TabControl TextBlock]
-        '[System.Windows.Controls.Primitives ButtonBase]
+(import '[System.Windows DependencyObject FrameworkElement Window RoutedEventArgs]
+        '[System.Windows.Controls ContextMenu TabControl TextBlock TextBox]
+        '[System.Windows.Controls.Primitives ButtonBase ToggleButton]
         '[System.Windows.Media VisualTreeHelper])
 
 ;; ---------------------------------------------------------------------------
@@ -62,7 +67,8 @@
   (let [dir (app-dir)
         m (app-clr/start! {:store core/store
                            :view core/root
-                           :title "NetLedger Edge-Cloud Domain Ledger Watchdog - WPF"
+                           :title (nl-i18n/window-title :en "WPF")
+                           :title-fn (fn [db] (nl-i18n/window-title (i18n/locale db) "WPF"))
                            :width 1380
                            :height 900
                            :design :modern
@@ -105,23 +111,34 @@
 
 (defn- by-id [rctx id] (r/handle-by-test-id rctx id))
 
+(defn- el-text [el]
+  (cond
+    (instance? TextBlock el) (.Text ^TextBlock el)
+    (instance? TextBox el) (.Text ^TextBox el)
+    :else nil))
+
 (defn- text-of [rctx id]
-  (or (let [el (by-id rctx id)]
-        (when (instance? TextBlock el) (.Text ^TextBlock el)))
-      (let [el (by-id rctx (str id "/value"))]
-        (when (instance? TextBlock el) (.Text ^TextBlock el)))
-      (let [el (by-id rctx (str id "/text"))]
-        (when (instance? TextBlock el) (.Text ^TextBlock el)))
-      (let [el (by-id rctx (str id "/summary"))]
-        (when (instance? TextBlock el) (.Text ^TextBlock el)))))
+  (or (el-text (by-id rctx id))
+      (el-text (by-id rctx (str id "/value")))
+      (el-text (by-id rctx (str id "/text")))
+      (el-text (by-id rctx (str id "/title")))
+      (el-text (by-id rctx (str id "/label")))
+      (el-text (by-id rctx (str id "/summary")))))
 
 (defn- click! [rctx id]
   (let [b (by-id rctx id)]
-    (if (instance? ButtonBase b)
+    (cond
+      (instance? ToggleButton b)
+      (do (.set_IsChecked ^ToggleButton b (not (= true (.IsChecked ^ToggleButton b))))
+          (dispatch/pump!)
+          true)
+
+      (instance? ButtonBase b)
       (do (.RaiseEvent ^ButtonBase b (RoutedEventArgs. ButtonBase/ClickEvent))
           (dispatch/pump!)
           true)
-      false)))
+
+      :else false)))
 
 (defn- pump-until [pred max-ms]
   (let [step 25
@@ -163,6 +180,7 @@
 (defn- checks! [rep]
   (let [png-path (write-png-fixture!)
         _ (core/register!)
+        _ (clipboard/reset-memory-clipboard!)
         _ (stream/reset-stream! core/live-log-stream-id)
         _ (stream/reset-stream! core/digest-stream-id)
         store (st/create-store {:db core/initial-db})
@@ -175,7 +193,8 @@
         _ (st/dispatch! store [:netledger/init {}])
         {:keys [window rctx unmount!]} (app-clr/mount! {:store store
                                                         :view core/root
-                                                        :title "netledger wpf smoke"
+                                                        :title (nl-i18n/window-title :en "WPF")
+                                                        :title-fn (fn [db] (nl-i18n/window-title (i18n/locale db) "WPF"))
                                                         :width 1380
                                                         :height 900
                                                         :design :modern
@@ -186,10 +205,13 @@
 
       ;; 1. Header, 3 tabs, 5 KPI cards, task-steps, and zero button "..." ellipsis
       (report/check! rep "shell/title" "NetLedger" (text-of rctx "netledger-title"))
+      (report/check! rep "shell/window-title-en"
+                     "NetLedger Edge-Cloud Domain Ledger Watchdog - WPF"
+                     (.Title ^Window window))
       (report/check! rep "shell/fakeip-guard" "Fake-IP Guard" (text-of rctx "badge-fakeip-guard"))
       (report/check! rep "shell/three-tabs" 3
                      (some-> ^TabControl (by-id rctx "netledger-tabs") .Items .Count))
-      (report/check! rep "shell/no-button-ellipsis" [] (ellipsized-buttons window))
+      (report/check! rep "shell/no-button-ellipsis-en" [] (ellipsized-buttons window))
       (report/check! rep "kpi/total-domains" "13" (text-of rctx "kpi-total-domains"))
       (report/check! rep "kpi/slow-df" "4" (text-of rctx "kpi-slow-df"))
       (report/check! rep "kpi/inbox-roots" "2" (text-of rctx "kpi-inbox-roots"))
@@ -247,9 +269,11 @@
           (do
             (st/dispatch! store [:netledger/on-citation-click {:kind :domain :id "dl.acm.org"}])
             (dispatch/pump!)))
-        (report/check! rep "digest/citation-click-jumps-to-ledger-and-highlights"
-                       [:ledger "dl.acm.org"]
-                       [(:tab (st/db store)) (:highlighted-domain (st/db store))]))
+        (report/check! rep "digest/citation-click-jumps-to-ledger-and-populates-quick-edit"
+                       [:ledger "dl.acm.org" "dl.acm.org"]
+                       [(:tab (st/db store))
+                        (:highlighted-domain (st/db store))
+                        (:editing-domain (st/db store))]))
 
       ;; 5. Scenario 2 ("edge_hallucination"): Cloud Pre-Flight Gate terminates false alarm
       (st/dispatch! store [:netledger/set-scenario "edge_hallucination"])
@@ -301,8 +325,126 @@
       (report/check! rep "theme/dark" :dark (:theme-mode (st/db store)))
       (click! rctx "toggle-theme")
       (report/check! rep "theme/light-restored" :light (:theme-mode (st/db store)))
+
+      ;; 9. Live Go netledgerd End-to-End Quick-Edit, Selectable TextBox, ContextMenu, Clipboard & Trilingual UX
+      (let [dir (app-dir)
+            win? (= "windows" (process/platform))
+            bin-path (System.IO.Path/Combine dir "backend" "out" (if win? "netledgerd.exe" "netledgerd"))
+            ws-root (System.IO.Path/Combine (System.IO.Path/GetTempPath)
+                                            (str "cloview-netledger-wpf-live-" (System.Environment/TickCount64)))
+            ws-dir (System.IO.Path/Combine ws-root "workspace")]
+        (report/check! rep "live-go/binary-present" true (System.IO.File/Exists bin-path))
+        (when (System.IO.File/Exists bin-path)
+          (System.IO.Directory/CreateDirectory ws-dir)
+          (bridge/shutdown-all! 0)
+          (st/dispatch! store [:netledger/set-tab :ledger])
+          (st/dispatch! store [:netledger/set-editing-domain ""])
+          (st/dispatch! store [:netledger/clear-editing-groups])
+          (bridge/install! {:manifests (core/make-manifests {:workspace-dir ws-dir
+                                                             :win-cmd [bin-path "--workspace" ws-dir]
+                                                             :default-cmd [bin-path "--workspace" ws-dir]})
+                            :vars {:appDir dir
+                                   :dataDir ws-root
+                                   :tempDir ws-root}
+                            :dispatch! (fn [ev] (st/dispatch! store ev))
+                            :on-status [:netledger/backend-status]})
+          (st/dispatch! store [:netledger/init {}])
+          (report/check! rep "live-go/workspace-seeded"
+                         true
+                         (pump-until #(>= (count (:rows (st/db store))) 24) 15000))
+
+          ;; Selectable read-only TextBox & right-click ContextMenu on both TextBox and Card
+          (let [dom-el (by-id rctx "ledger-domain-dl.acm.org")
+                card-el (by-id rctx "ledger-card-dl.acm.org")
+                dom-cm (when (instance? FrameworkElement dom-el) (.ContextMenu ^FrameworkElement dom-el))
+                card-cm (when (instance? FrameworkElement card-el) (.ContextMenu ^FrameworkElement card-el))]
+            (report/check! rep "ux/selectable-domain-and-context-menu"
+                           {:is-textbox? true
+                            :read-only? true
+                            :text "dl.acm.org"
+                            :dom-menu-items 5
+                            :card-menu-items 5}
+                           {:is-textbox? (instance? TextBox dom-el)
+                            :read-only? (and (instance? TextBox dom-el) (.IsReadOnly ^TextBox dom-el))
+                            :text (when (instance? TextBox dom-el) (.Text ^TextBox dom-el))
+                            :dom-menu-items (if (instance? ContextMenu dom-cm) (.Count (.Items ^ContextMenu dom-cm)) 0)
+                            :card-menu-items (if (instance? ContextMenu card-cm) (.Count (.Items ^ContextMenu card-cm)) 0)}))
+
+          ;; 1-click Copy button -> clipboard
+          (clipboard/reset-memory-clipboard!)
+          (report/check! rep "ux/copy-domain-clicked" true (click! rctx "btn-copy-domain-dl.acm.org"))
+          (report/check! rep "ux/copy-domain-clipboard" "dl.acm.org" (clipboard/last-copied-text))
+
+          ;; 1-click Pick/Edit -> populates Left Rail Quick-Edit -> uncheck cat-research -> Save Groups -> Go disk updated!
+          (report/check! rep "ux/pick-domain-clicked" true (click! rctx "btn-pick-domain-dl.acm.org"))
+          (report/check! rep "ux/pick-domain-populates-left-rail"
+                         ["dl.acm.org" "acm.org" #{"cat-research" "intl-route-needed"} true]
+                         [(text-of rctx "input-target-domain")
+                          (:editing-root-domain (st/db store))
+                          (:editing-groups (st/db store))
+                          (some? (by-id rctx "btn-use-root-domain"))])
+          (report/check! rep "ux/uncheck-cat-research-clicked"
+                         true
+                         (click! rctx "chip-edit-domain-groups/cat-research"))
+          (report/check! rep "ux/uncheck-inherited-group"
+                         #{"intl-route-needed"}
+                         (:editing-groups (st/db store)))
+          (report/check! rep "ux/save-domain-groups-clicked"
+                         true
+                         (click! rctx "btn-save-domain-groups"))
+          (report/check! rep "live-go/quick-edit-persisted-to-snapshot"
+                         true
+                         (pump-until
+                          #(= ["intl-route-needed"]
+                              (:groups (some (fn [r] (when (= "dl.acm.org" (:domain r)) r))
+                                             (:rows (st/db store)))))
+                          10000))
+          (let [cat-res-txt (System.IO.File/ReadAllText
+                             (System.IO.Path/Combine ws-dir "groups" "cat-research.txt")
+                             System.Text.Encoding/UTF8)
+                intl-txt (System.IO.File/ReadAllText
+                          (System.IO.Path/Combine ws-dir "groups" "intl-route-needed.txt")
+                          System.Text.Encoding/UTF8)]
+            (report/check! rep "live-go/groups-txt-updated-on-disk"
+                           [false true]
+                           [(str/includes? cat-res-txt "\nacm.org\n")
+                            (str/includes? intl-txt "acm.org")]))
+
+          ;; Live Trilingual Switching (:en -> :zh-Hant -> :zh-Hans -> :en) + 0 "..." truncations!
+          (report/check! rep "i18n/click-zh-Hant" true (click! rctx "locale-switcher/zh-Hant"))
+          (report/check! rep "i18n/zh-Hant-locale-and-title"
+                         [:zh-Hant
+                          "NetLedger 端雲協同網絡流與域名台賬巡檢台 - WPF"
+                          "選定域名快速編輯"
+                          "已追蹤域名"]
+                         [(:cloview/locale (st/db store))
+                          (.Title ^Window window)
+                          (text-of rctx "card-quick-domain-edit")
+                          (text-of rctx "kpi-total-domains/label")])
+          (report/check! rep "i18n/no-button-ellipsis-zh-Hant" [] (ellipsized-buttons window))
+
+          (report/check! rep "i18n/click-zh-Hans" true (click! rctx "locale-switcher/zh-Hans"))
+          (report/check! rep "i18n/zh-Hans-locale-and-title"
+                         [:zh-Hans
+                          "NetLedger 端云协同网络流与域名台账巡检台 - WPF"
+                          "选定域名快速编辑"
+                          "已追踪域名"]
+                         [(:cloview/locale (st/db store))
+                          (.Title ^Window window)
+                          (text-of rctx "card-quick-domain-edit")
+                          (text-of rctx "kpi-total-domains/label")])
+          (report/check! rep "i18n/no-button-ellipsis-zh-Hans" [] (ellipsized-buttons window))
+
+          (report/check! rep "i18n/click-en" true (click! rctx "locale-switcher/en"))
+          (report/check! rep "i18n/en-restored-and-no-ellipsis"
+                         [:en
+                          "NetLedger Edge-Cloud Domain Ledger Watchdog - WPF"
+                          []]
+                         [(:cloview/locale (st/db store))
+                          (.Title ^Window window)
+                          (ellipsized-buttons window)])))
       (finally
-        (bridge/shutdown-all! 0)
+        (bridge/shutdown-all! 3000)
         (unmount!)
         (.Close ^Window window)))))
 

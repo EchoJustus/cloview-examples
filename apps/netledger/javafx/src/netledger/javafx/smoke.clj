@@ -1,9 +1,10 @@
+;; SPDX-License-Identifier: MIT
 (ns netledger.javafx.smoke
   "Off-screen JavaFX smoke of NetLedger (`bb smoke:netledger:javafx`, harness step 02).
 
-  Mounts `netledger.core/root` at `1380x900` in a hidden JavaFX stage with deterministic
-  loopback manifests + temporary PNG fixture on disk, verifying:
-    - Zero button `\"...\"` ellipsis truncation across every button in the scene
+  Mounts `netledger.core/root` at `1380x900` in a hidden JavaFX stage and verifies:
+    - Zero button `\"...\"` ellipsis truncation across `:en`, `:zh-Hant`, and `:zh-Hans`
+    - Live trilingual switching via `:cloview/locale-switcher` + reactive stage title
     - Header badges, 5 KPI stat cards & 2 `:ui/interactive-plot` charts (`grade_bars` bar
       click filtering the ledger by Grade `D` + `rtt_top_domains`)
     - `:cloview/task-steps` across all 3 scenarios (`normal`, `edge_hallucination` -> Cloud
@@ -11,31 +12,39 @@
       gate with strictly ZERO `:ui/modal` nodes + `:cloview/diff-preview` + Approve & Rollback)
     - `:ui/stream-view` in both `:log` (bottom native TextArea console) and `:markdown`
       (Tab 3 WebView digest stream) + `:ui/markdown-view` archived summary
-    - `[domain:dl.acm.org]` citation chip click round-trip in WebView jumping to Tab 1
-      and highlighting `dl.acm.org`
-    - Tab 2 folded `eTLD+1` Inbox `[Suggest Categories]` & `[Commit Selected Groups]`
-    - Design systems (`:fluent`, `:gnome`, `:modern`) & Dark Mode `Scene.getFill` + stylesheet"
+    - `[domain:dl.acm.org]` citation chip click round-trip in WebView jumping to Tab 1,
+      highlighting `dl.acm.org`, and auto-populating the Left-Rail Quick-Edit panel
+    - Selectable domain `:ui/text` (`TextField`), right-click `ContextMenu`, 1-click
+      clipboard copy (`btn-copy-domain-dl.acm.org`), and live Go `netledgerd` end-to-end
+      1-click Quick-Edit group persistence (`btn-pick-domain-dl.acm.org` -> uncheck
+      `cat-research` -> `btn-save-domain-groups` -> `workspace/groups/*.txt` updated)"
   (:require [cljfx.api :as fx]
             [clojure.java.io :as io]
             [clojure.string :as str]
             [cloview.bridge :as bridge]
             [cloview.bridge.loopback :as loopback]
             [cloview.bridge.plot :as plot]
+            [cloview.bridge.process :as process]
+            [cloview.core.i18n :as i18n]
             [cloview.core.store :as st]
             [cloview.core.stream :as stream]
             [cloview.core.theme :as core-theme]
             [cloview.core.tree :as t]
+            [cloview.fx.clipboard :as clipboard]
             [cloview.javafx.app :as jvm]
             [cloview.javafx.plot-canvas :as plot-canvas]
             [cloview.javafx.stream-view :as stream-view]
             [cloview.javafx.theme :as jfx-theme]
             [cloview.verify.report :as report]
-            [netledger.core :as core])
+            [netledger.core :as core]
+            [netledger.i18n :as nl-i18n]
+            [netledger.javafx.main :as main])
   (:import [java.awt Color Graphics2D]
            [java.awt.image BufferedImage]
            [javafx.application Platform]
            [javafx.scene Node Parent]
-           [javafx.scene.control ButtonBase Label ScrollPane SplitPane Tab TabPane]
+           [javafx.scene.control ButtonBase ContextMenu Control Label ScrollPane SplitPane
+            Tab TabPane TextField TextInputControl]
            [javafx.scene.layout StackPane]
            [javafx.scene.text Text]
            [javafx.stage Stage]
@@ -110,11 +119,19 @@
 (defn- lookup ^Node [^Stage stage id]
   (some (fn [^Node n] (when (= id (.getId n)) n)) (all-nodes stage)))
 
+(defn- node-text [^Node n]
+  (cond
+    (instance? Label n) (.getText ^Label n)
+    (instance? TextInputControl n) (.getText ^TextInputControl n)
+    :else nil))
+
 (defn- text-of [^Stage stage id]
-  (on-fx #(or (let [n (lookup stage id)] (when (instance? Label n) (.getText ^Label n)))
-              (let [n (lookup stage (str id "/value"))] (when (instance? Label n) (.getText ^Label n)))
-              (let [n (lookup stage (str id "/text"))] (when (instance? Label n) (.getText ^Label n)))
-              (let [n (lookup stage (str id "/summary"))] (when (instance? Label n) (.getText ^Label n))))))
+  (on-fx #(or (node-text (lookup stage id))
+              (node-text (lookup stage (str id "/value")))
+              (node-text (lookup stage (str id "/text")))
+              (node-text (lookup stage (str id "/title")))
+              (node-text (lookup stage (str id "/label")))
+              (node-text (lookup stage (str id "/summary"))))))
 
 (defn- press! [^Stage stage id]
   (on-fx #(let [n (lookup stage id)]
@@ -159,7 +176,8 @@
   (let [stage-p (promise)
         {:keys [mounted]} (jvm/start! {:store store
                                        :view core/root
-                                       :title "netledger smoke"
+                                       :title (nl-i18n/window-title :en "JavaFX")
+                                       :title-fn (fn [db] (nl-i18n/window-title (i18n/locale db) "JavaFX"))
                                        :width 1380
                                        :height 900
                                        :design :modern
@@ -181,6 +199,7 @@
   (let [errors (atom [])
         png-path (write-png-fixture!)
         _ (core/register!)
+        _ (clipboard/reset-memory-clipboard!)
         _ (stream/reset-stream! core/live-log-stream-id)
         _ (stream/reset-stream! core/digest-stream-id)
         store (st/create-store {:db core/initial-db})
@@ -195,8 +214,11 @@
     (try
       ;; 1. Header, 5 KPI cards, zero button "..." ellipsis, and 2 interactive plots
       (report/check! rep "shell/title" "NetLedger" (text-of stage "netledger-title"))
+      (report/check! rep "shell/window-title-en"
+                     "NetLedger Edge-Cloud Domain Ledger Watchdog - JavaFX"
+                     (on-fx #(.getTitle stage)))
       (report/check! rep "shell/fakeip-guard" "Fake-IP Guard" (text-of stage "badge-fakeip-guard"))
-      (report/check! rep "shell/no-button-ellipsis" [] (ellipsized-buttons stage))
+      (report/check! rep "shell/no-button-ellipsis-en" [] (ellipsized-buttons stage))
       (report/check! rep "kpi/total-domains" "13" (text-of stage "kpi-total-domains"))
       (report/check! rep "kpi/slow-df" "4" (text-of stage "kpi-slow-df"))
       (report/check! rep "kpi/inbox-roots" "2" (text-of stage "kpi-inbox-roots"))
@@ -252,9 +274,11 @@
         (wait-for #(and (= :ledger (:tab (st/db store)))
                         (= "dl.acm.org" (:highlighted-domain (st/db store))))
                   4000)
-        (report/check! rep "digest/citation-click-jumps-to-ledger-and-highlights"
-                       [:ledger "dl.acm.org"]
-                       [(:tab (st/db store)) (:highlighted-domain (st/db store))]))
+        (report/check! rep "digest/citation-click-jumps-to-ledger-and-populates-quick-edit"
+                       [:ledger "dl.acm.org" "dl.acm.org"]
+                       [(:tab (st/db store))
+                        (:highlighted-domain (st/db store))
+                        (:editing-domain (st/db store))]))
 
       ;; 5. Scenario 2 ("edge_hallucination"): Cloud Pre-Flight Gate terminates false alarm
       (st/dispatch! store [:netledger/set-scenario "edge_hallucination"])
@@ -316,9 +340,125 @@
       (press! stage "toggle-theme")
       (report/check! rep "theme/light-restored" :light (:theme-mode (st/db store)))
 
+      ;; 9. Live Go netledgerd End-to-End Quick-Edit, Selectable Text, ContextMenu, Clipboard & Trilingual UX
+      (let [dir (main/app-dir (System/getProperty "cloview.app.dir") (System/getProperty "user.dir"))
+            win? (= "windows" (process/platform))
+            bin-file (io/file dir "backend" "out" (if win? "netledgerd.exe" "netledgerd"))
+            bin-path (.getAbsolutePath bin-file)
+            ws-root (io/file (System/getProperty "java.io.tmpdir")
+                             (str "cloview-netledger-jfx-live-" (System/currentTimeMillis)))
+            ws-dir (.getAbsolutePath (io/file ws-root "workspace"))]
+        (report/check! rep "live-go/binary-present" true (.isFile bin-file))
+        (when (.isFile bin-file)
+          (.mkdirs (io/file ws-dir))
+          (bridge/shutdown-all! 0)
+          (st/dispatch! store [:netledger/set-tab :ledger])
+          (st/dispatch! store [:netledger/set-editing-domain ""])
+          (st/dispatch! store [:netledger/clear-editing-groups])
+          (bridge/install! {:manifests (core/make-manifests {:workspace-dir ws-dir
+                                                             :win-cmd [bin-path "--workspace" ws-dir]
+                                                             :default-cmd [bin-path "--workspace" ws-dir]})
+                            :vars {:appDir dir
+                                   :dataDir (.getAbsolutePath ws-root)
+                                   :tempDir (.getAbsolutePath ws-root)}
+                            :dispatch! (fn [ev] (st/dispatch! store ev))
+                            :on-status [:netledger/backend-status]})
+          (st/dispatch! store [:netledger/init {}])
+          (report/check! rep "live-go/workspace-seeded"
+                         true
+                         (wait-for #(>= (count (:rows (st/db store))) 24) 15000))
+
+          ;; Selectable domain TextField & right-click ContextMenu on both TextField and Card
+          (let [dom-info (on-fx
+                          (fn []
+                            (let [dn (lookup stage "ledger-domain-dl.acm.org")
+                                  cn (lookup stage "ledger-card-dl.acm.org")]
+                              {:is-textfield? (instance? TextField dn)
+                               :read-only? (and (instance? TextField dn) (not (.isEditable ^TextField dn)))
+                               :text (when (instance? TextField dn) (.getText ^TextField dn))
+                               :dom-menu-items (if (and (instance? Control dn)
+                                                        (some? (.getContextMenu ^Control dn)))
+                                                 (.size (.getItems ^ContextMenu (.getContextMenu ^Control dn)))
+                                                 0)
+                               :card-has-menu? (and (some? cn)
+                                                    (some? (.getOnContextMenuRequested ^Node cn)))})))]
+            (report/check! rep "ux/selectable-domain-and-context-menu"
+                           {:is-textfield? true
+                            :read-only? true
+                            :text "dl.acm.org"
+                            :dom-menu-items 5
+                            :card-has-menu? true}
+                           dom-info))
+
+          ;; 1-click Copy button -> clipboard
+          (clipboard/reset-memory-clipboard!)
+          (press! stage "btn-copy-domain-dl.acm.org")
+          (report/check! rep "ux/copy-domain-clipboard" "dl.acm.org" (clipboard/last-copied-text))
+
+          ;; 1-click Pick/Edit -> populates Left Rail Quick-Edit -> uncheck cat-research -> Save Groups -> Go disk updated!
+          (press! stage "btn-pick-domain-dl.acm.org")
+          (report/check! rep "ux/pick-domain-populates-left-rail"
+                         ["dl.acm.org" "acm.org" #{"cat-research" "intl-route-needed"} true]
+                         [(text-of stage "input-target-domain")
+                          (:editing-root-domain (st/db store))
+                          (:editing-groups (st/db store))
+                          (on-fx #(some? (lookup stage "btn-use-root-domain")))])
+          (press! stage "chip-edit-domain-groups/cat-research")
+          (report/check! rep "ux/uncheck-inherited-group"
+                         #{"intl-route-needed"}
+                         (:editing-groups (st/db store)))
+          (press! stage "btn-save-domain-groups")
+          (report/check! rep "live-go/quick-edit-persisted-to-snapshot"
+                         true
+                         (wait-for
+                          #(= ["intl-route-needed"]
+                              (:groups (some (fn [r] (when (= "dl.acm.org" (:domain r)) r))
+                                             (:rows (st/db store)))))
+                          10000))
+          (let [cat-res-txt (slurp (io/file ws-dir "groups" "cat-research.txt") :encoding "UTF-8")
+                intl-txt (slurp (io/file ws-dir "groups" "intl-route-needed.txt") :encoding "UTF-8")]
+            (report/check! rep "live-go/groups-txt-updated-on-disk"
+                           [false true]
+                           [(str/includes? cat-res-txt "\nacm.org\n")
+                            (str/includes? intl-txt "acm.org")]))
+
+          ;; Live Trilingual Switching (:en -> :zh-Hant -> :zh-Hans -> :en) + 0 "..." truncations!
+          (press! stage "locale-switcher/zh-Hant")
+          (report/check! rep "i18n/zh-Hant-locale-and-title"
+                         [:zh-Hant
+                          "NetLedger 端雲協同網絡流與域名台賬巡檢台 - JavaFX"
+                          "選定域名快速編輯"
+                          "已追蹤域名"]
+                         [(:cloview/locale (st/db store))
+                          (on-fx #(.getTitle stage))
+                          (text-of stage "card-quick-domain-edit")
+                          (text-of stage "kpi-total-domains/label")])
+          (report/check! rep "i18n/no-button-ellipsis-zh-Hant" [] (ellipsized-buttons stage))
+
+          (press! stage "locale-switcher/zh-Hans")
+          (report/check! rep "i18n/zh-Hans-locale-and-title"
+                         [:zh-Hans
+                          "NetLedger 端云协同网络流与域名台账巡检台 - JavaFX"
+                          "选定域名快速编辑"
+                          "已追踪域名"]
+                         [(:cloview/locale (st/db store))
+                          (on-fx #(.getTitle stage))
+                          (text-of stage "card-quick-domain-edit")
+                          (text-of stage "kpi-total-domains/label")])
+          (report/check! rep "i18n/no-button-ellipsis-zh-Hans" [] (ellipsized-buttons stage))
+
+          (press! stage "locale-switcher/en")
+          (report/check! rep "i18n/en-restored-and-no-ellipsis"
+                         [:en
+                          "NetLedger Edge-Cloud Domain Ledger Watchdog - JavaFX"
+                          []]
+                         [(:cloview/locale (st/db store))
+                          (on-fx #(.getTitle stage))
+                          (ellipsized-buttons stage)])))
+
       (report/check! rep "render-errors" [] @errors)
       (finally
-        (bridge/shutdown-all! 0)
+        (bridge/shutdown-all! 3000)
         (on-fx #(.close stage))))))
 
 (defn run-smoke! [out]

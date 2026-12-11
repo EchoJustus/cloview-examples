@@ -75,6 +75,11 @@ func EffectiveTLDPlusOne(domain string) string {
 	return lastTwo
 }
 
+// ExtractETLDPlusOne is an alias for EffectiveTLDPlusOne.
+func ExtractETLDPlusOne(domain string) string {
+	return EffectiveTLDPlusOne(domain)
+}
+
 // InboxItem represents one folded eTLD+1 root domain in inbox-unclassified.tsv.
 type InboxItem struct {
 	RootDomain       string   `json:"root_domain"`

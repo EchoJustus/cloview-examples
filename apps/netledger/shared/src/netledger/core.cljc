@@ -1,3 +1,4 @@
+;; SPDX-License-Identifier: MIT
 (ns netledger.core
   "NetLedger: Edge-Cloud Network Flow & Plain-Text Domain Ledger Watchdog (Stage 4A).
   Shared .cljc desktop workbench rendered natively on JavaFX (Clojure/JVM) and WPF
@@ -13,19 +14,23 @@
       render inside `:cloview/approval-banner` + `:cloview/diff-preview` with zero `:ui/modal`
       overlays (eliminating Win32 `WebView2` HWND airspace occlusion on Windows WPF).
     - Clickable `A-F` latency bar chart (`:ui/interactive-plot` via `cloview.bridge.plot`)
-      filtering the ledger, folded `eTLD+1` new-domain triage inbox, and `[domain:<name>]`
-      citation chips inside `:ui/stream-view` / `:ui/markdown-view` jumping back to Tab 1."
+      filtering the ledger, folded `eTLD+1` new-domain triage inbox, zero-typing domain
+      copy / right-click context menu / 1-click Left-Panel Quick-Edit, and trilingual
+      (`English` / `繁體中文` / `简体中文`) localization via `cloview.core.i18n`."
   (:require [clojure.string :as str]
             [cloview.bridge.manifest :as manifest]
             [cloview.bridge.plot :as plot]
             [cloview.core.components :as comps]
+            [cloview.core.i18n :as i18n]
             [cloview.core.memo :as memo]
             [cloview.core.order :as order]
             [cloview.core.plot :as cplot]
             [cloview.core.store :as st]
             [cloview.core.stream :as stream]
             [cloview.core.text :as text]
-            [cloview.core.theme :as theme]))
+            [cloview.core.theme :as theme]
+            [cloview.fx.clipboard :as clipboard]
+            [netledger.i18n :as nl-i18n]))
 
 ;; ---------------------------------------------------------------------------
 ;; Constants, options & Mode B manifest builder
@@ -42,31 +47,34 @@
    "cat-game"
    "cat-entertainment"])
 
-(def grade-filter-options
-  [{:id "All" :label "All"}
+(def inbox-group-chip-options
+  (mapv (fn [g] {:id g :label g}) standard-groups))
+
+(def export-group-options
+  (mapv (fn [g] {:value g :label g}) standard-groups))
+
+(defn grade-filter-options-for [loc]
+  [{:id "All" :label (nl-i18n/t loc :filters/all)}
    {:id "A"   :label "A"}
    {:id "B"   :label "B"}
    {:id "C"   :label "C"}
    {:id "D"   :label "D"}
    {:id "F"   :label "F"}])
 
-(def group-filter-options
-  (into [{:id "All" :label "All"}]
+(defn group-filter-options-for [loc]
+  (into [{:id "All" :label (nl-i18n/t loc :filters/all)}]
         (map (fn [g] {:id g :label g}))
         standard-groups))
 
-(def inbox-group-chip-options
-  (mapv (fn [g] {:id g :label g}) standard-groups))
+(defn scenario-options-for [loc]
+  [{:value "normal"             :label (nl-i18n/t loc :scenario/normal)}
+   {:value "edge_hallucination" :label (nl-i18n/t loc :scenario/edge-hallucination)}
+   {:value "format_drift_patch" :label (nl-i18n/t loc :scenario/format-drift-patch)}])
 
-(def scenario-options
-  [{:value "normal"             :label "Normal Window"}
-   {:value "edge_hallucination" :label "Edge Hallucination -> Reject"}
-   {:value "format_drift_patch" :label "Format Drift -> Patch HITL"}])
-
-(def model-preset-options
-  [{:value "builtin-sim" :label "builtin-sim"}
-   {:value "qwen2.5:3b"  :label "Qwen2.5-3B"}
-   {:value "phi4-mini"   :label "Phi-4-mini"}])
+(defn model-preset-options-for [loc]
+  [{:value "builtin-sim" :label (nl-i18n/t loc :model/builtin-sim)}
+   {:value "qwen2.5:3b"  :label (nl-i18n/t loc :model/qwen)}
+   {:value "phi4-mini"   :label (nl-i18n/t loc :model/phi4)}])
 
 (def default-skills
   [{:name "latency-health-diagnosis"
@@ -81,6 +89,36 @@
 
 (def plot-grade-size {:width 445 :height 205})
 (def plot-top-size   {:width 445 :height 205})
+
+(def ^:private multi-level-public-suffixes
+  #{"co.uk" "org.uk" "ac.uk" "gov.uk" "net.uk" "me.uk"
+    "com.cn" "edu.cn" "gov.cn" "org.cn" "net.cn" "ac.cn"
+    "com.hk" "edu.hk" "gov.hk" "org.hk"
+    "com.tw" "edu.tw" "gov.tw" "org.tw"
+    "co.jp" "ac.jp" "go.jp" "or.jp" "ne.jp"
+    "com.au" "edu.au" "gov.au" "org.au"
+    "com.sg" "edu.sg" "gov.sg"
+    "co.kr" "ac.kr" "co.nz" "ac.nz" "com.br" "co.in" "ac.in"})
+
+(defn extract-etld+1
+  "Pure .cljc registrable root domain extractor matching Go `ledger.ExtractETLDPlusOne`."
+  [domain]
+  (let [d (-> (str (or domain ""))
+              str/trim
+              text/ascii-lower
+              (str/replace #"\.+$" ""))]
+    (if (str/blank? d)
+      ""
+      (let [parts (vec (remove str/blank? (str/split d #"\.")))
+            n (count parts)]
+        (if (<= n 2)
+          d
+          (let [last-two (str (nth parts (- n 2)) "." (nth parts (dec n)))]
+            (if (contains? multi-level-public-suffixes last-two)
+              (if (>= n 3)
+                (str (nth parts (- n 3)) "." last-two)
+                d)
+              last-two)))))))
 
 (defn make-manifests
   "Build the Mode B manifest for `netledgerd` (`apps/netledger/backend/out/netledgerd[.exe]`).
@@ -151,23 +189,75 @@
   (let [s (str (or sha ""))]
     (if (> (count s) 12) (subs s 0 12) s)))
 
-(defn default-task-steps []
-  [{:id :step-1
-    :title "1. Window Format Audit & Merge"
-    :subtitle "Ready (< 600 tok Edge micro-context)"
-    :status :pending}
-   {:id :step-2
-    :title "2. Cloud Pre-Flight Gate & Patch"
-    :subtitle "Standby (untrusted tag fence + HITL lock)"
-    :status :pending}
-   {:id :step-3
-    :title "3. eTLD+1 Inbox Folding"
-    :subtitle "Standby (PSL subdomain storm folding)"
-    :status :pending}
-   {:id :step-4
-    :title "4. Local Skill Health Digest"
-    :subtitle "Standby (Data-Plane stream)"
-    :status :pending}])
+(defn- step-title-key [step-id]
+  (case step-id
+    :step-1 :step-1/title
+    :step-2 :step-2/title
+    :step-3 :step-3/title
+    :step-4 :step-4/title
+    :step-1/title))
+
+(defn default-task-steps
+  ([] (default-task-steps :en))
+  ([loc]
+   [{:id :step-1
+     :title (nl-i18n/t loc :step-1/title)
+     :subtitle (nl-i18n/t loc :step-1/default-sub)
+     :sub-key :step-1/default-sub
+     :status :pending}
+    {:id :step-2
+     :title (nl-i18n/t loc :step-2/title)
+     :subtitle (nl-i18n/t loc :step-2/default-sub)
+     :sub-key :step-2/default-sub
+     :status :pending}
+    {:id :step-3
+     :title (nl-i18n/t loc :step-3/title)
+     :subtitle (nl-i18n/t loc :step-3/default-sub)
+     :sub-key :step-3/default-sub
+     :status :pending}
+    {:id :step-4
+     :title (nl-i18n/t loc :step-4/title)
+     :subtitle (nl-i18n/t loc :step-4/default-sub)
+     :sub-key :step-4/default-sub
+     :status :pending}]))
+
+(defn- localize-steps [loc steps]
+  (mapv (fn [{:keys [id sub-key sub-params subtitle] :as st-item}]
+          (assoc st-item
+                 :title (nl-i18n/t loc (step-title-key id))
+                 :subtitle (if sub-key
+                             (nl-i18n/t loc sub-key sub-params)
+                             subtitle)))
+        steps))
+
+(defn- make-notice
+  ([db tone i18n-k]
+   (make-notice db tone i18n-k nil))
+  ([db tone i18n-k params]
+   (let [loc (i18n/locale db)]
+     {:tone tone
+      :i18n-key i18n-k
+      :params (or params {})
+      :text (nl-i18n/t loc i18n-k params)})))
+
+(defn- resolve-notice-text [loc notice]
+  (if (and (map? notice) (:i18n-key notice))
+    (nl-i18n/t loc (:i18n-key notice) (:params notice))
+    (str (:text notice ""))))
+
+(defn- assoc-batch-summary
+  ([db i18n-k]
+   (assoc-batch-summary db i18n-k nil))
+  ([db i18n-k params]
+   (let [loc (i18n/locale db)]
+     (assoc db
+            :batch-summary-spec {:key i18n-k :params (or params {})}
+            :batch-summary (nl-i18n/t loc i18n-k params)))))
+
+(defn- resolve-batch-summary [loc summary-spec fallback-str]
+  (if (and (map? summary-spec) (:key summary-spec))
+    (nl-i18n/t loc (:key summary-spec) (:params summary-spec))
+    (str (or fallback-str ""))))
 
 (defn- selected-single-grade [grade-set]
   (let [clean (disj (set grade-set) "All")]
@@ -214,45 +304,46 @@
 ;; Deterministic Pure-.cljc Loopback Contract (for unit tests & off-screen GUI smokes)
 
 (def ^:private loopback-initial-rows
-  [{:domain "api.github.com" :first_seen_ts "2026-11-02T08:15:00Z" :last_seen_ts "2026-12-09T20:55:00Z"
-    :last_rtt_ms 132 :last_grade "B" :worst_rtt_ms 420 :worst_grade "C" :sample_count 318 :fail_count 1
-    :last_route "PROXY:HK-IPLC" :groups ["cat-research" "cat-work"]}
-   {:domain "api.semanticscholar.org" :first_seen_ts "2026-11-10T11:20:00Z" :last_seen_ts "2026-12-09T20:42:00Z"
-    :last_rtt_ms 1480 :last_grade "D" :worst_rtt_ms 2640 :worst_grade "F" :sample_count 44 :fail_count 5
-    :last_route "DIRECT" :groups ["cat-research" "intl-route-needed"]}
-   {:domain "archive.blocked-research.org" :first_seen_ts "2026-12-08T14:05:00Z" :last_seen_ts "2026-12-09T20:48:00Z"
-    :last_rtt_ms -1 :last_grade "F" :worst_rtt_ms -1 :worst_grade "F" :sample_count 9 :fail_count 9
-    :last_route "DIRECT" :groups []}
-   {:domain "arxiv.org" :first_seen_ts "2026-11-01T09:00:00Z" :last_seen_ts "2026-12-09T20:51:00Z"
-    :last_rtt_ms 168 :last_grade "B" :worst_rtt_ms 1920 :worst_grade "D" :sample_count 127 :fail_count 2
-    :last_route "PROXY:SG-Academic" :groups ["cat-research" "intl-route-needed"]}
-   {:domain "cdn.steamstatic.com" :first_seen_ts "2026-11-05T21:00:00Z" :last_seen_ts "2026-12-09T19:40:00Z"
-    :last_rtt_ms 48 :last_grade "A" :worst_rtt_ms 185 :worst_grade "B" :sample_count 92 :fail_count 0
-    :last_route "DIRECT" :groups ["cat-game"]}
-   {:domain "clojure.org" :first_seen_ts "2026-11-04T10:12:00Z" :last_seen_ts "2026-12-09T20:30:00Z"
-    :last_rtt_ms 195 :last_grade "B" :worst_rtt_ms 540 :worst_grade "C" :sample_count 64 :fail_count 0
-    :last_route "PROXY:JP-Edge" :groups ["cat-research"]}
-   {:domain "dl.acm.org" :first_seen_ts "2026-11-12T15:10:00Z" :last_seen_ts "2026-12-09T20:38:00Z"
-    :last_rtt_ms 1845 :last_grade "D" :worst_rtt_ms 2890 :worst_grade "F" :sample_count 28 :fail_count 4
-    :last_route "DIRECT" :groups ["cat-research" "intl-route-needed"]}
-   {:domain "doubleclick.net" :first_seen_ts "2026-11-08T12:00:00Z" :last_seen_ts "2026-12-09T20:18:00Z"
-    :last_rtt_ms -1 :last_grade "F" :worst_rtt_ms 2750 :worst_grade "F" :sample_count 73 :fail_count 61
-    :last_route "DIRECT" :groups ["risk-fraud-ads"]}
-   {:domain "feishu.cn" :first_seen_ts "2026-11-01T08:00:00Z" :last_seen_ts "2026-12-09T20:59:00Z"
-    :last_rtt_ms 24 :last_grade "A" :worst_rtt_ms 92 :worst_grade "B" :sample_count 840 :fail_count 0
-    :last_route "DIRECT" :groups ["cat-work"]}
-   {:domain "github.com" :first_seen_ts "2026-11-01T08:10:00Z" :last_seen_ts "2026-12-09T20:56:00Z"
-    :last_rtt_ms 118 :last_grade "B" :worst_rtt_ms 390 :worst_grade "C" :sample_count 512 :fail_count 1
-    :last_route "PROXY:HK-IPLC" :groups ["cat-research" "cat-work"]}
-   {:domain "nature.com" :first_seen_ts "2026-11-18T13:20:00Z" :last_seen_ts "2026-12-09T18:45:00Z"
-    :last_rtt_ms 485 :last_grade "C" :worst_rtt_ms 890 :worst_grade "D" :sample_count 19 :fail_count 0
-    :last_route "DIRECT" :groups ["cat-research"]}
-   {:domain "pkg.go.dev" :first_seen_ts "2026-11-02T09:40:00Z" :last_seen_ts "2026-12-09T20:52:00Z"
-    :last_rtt_ms 96 :last_grade "B" :worst_rtt_ms 245 :worst_grade "B" :sample_count 145 :fail_count 0
-    :last_route "PROXY:HK-IPLC" :groups ["cat-research" "cat-work"]}
-   {:domain "telemetry.example-ads.net" :first_seen_ts "2026-11-11T06:15:00Z" :last_seen_ts "2026-12-09T20:49:00Z"
-    :last_rtt_ms 295 :last_grade "C" :worst_rtt_ms 670 :worst_grade "C" :sample_count 112 :fail_count 0
-    :last_route "DIRECT" :groups ["risk-fraud-ads"]}])
+  (mapv (fn [r] (assoc r :root_domain (extract-etld+1 (:domain r))))
+        [{:domain "api.github.com" :first_seen_ts "2026-11-02T08:15:00Z" :last_seen_ts "2026-12-09T20:55:00Z"
+          :last_rtt_ms 132 :last_grade "B" :worst_rtt_ms 420 :worst_grade "C" :sample_count 318 :fail_count 1
+          :last_route "PROXY:HK-IPLC" :groups ["cat-research" "cat-work"]}
+         {:domain "api.semanticscholar.org" :first_seen_ts "2026-11-10T11:20:00Z" :last_seen_ts "2026-12-09T20:42:00Z"
+          :last_rtt_ms 1480 :last_grade "D" :worst_rtt_ms 2640 :worst_grade "F" :sample_count 44 :fail_count 5
+          :last_route "DIRECT" :groups ["cat-research" "intl-route-needed"]}
+         {:domain "archive.blocked-research.org" :first_seen_ts "2026-12-08T14:05:00Z" :last_seen_ts "2026-12-09T20:48:00Z"
+          :last_rtt_ms -1 :last_grade "F" :worst_rtt_ms -1 :worst_grade "F" :sample_count 9 :fail_count 9
+          :last_route "DIRECT" :groups []}
+         {:domain "arxiv.org" :first_seen_ts "2026-11-01T09:00:00Z" :last_seen_ts "2026-12-09T20:51:00Z"
+          :last_rtt_ms 168 :last_grade "B" :worst_rtt_ms 1920 :worst_grade "D" :sample_count 127 :fail_count 2
+          :last_route "PROXY:SG-Academic" :groups ["cat-research" "intl-route-needed"]}
+         {:domain "cdn.steamstatic.com" :first_seen_ts "2026-11-05T21:00:00Z" :last_seen_ts "2026-12-09T19:40:00Z"
+          :last_rtt_ms 48 :last_grade "A" :worst_rtt_ms 185 :worst_grade "B" :sample_count 92 :fail_count 0
+          :last_route "DIRECT" :groups ["cat-game"]}
+         {:domain "clojure.org" :first_seen_ts "2026-11-04T10:12:00Z" :last_seen_ts "2026-12-09T20:30:00Z"
+          :last_rtt_ms 195 :last_grade "B" :worst_rtt_ms 540 :worst_grade "C" :sample_count 64 :fail_count 0
+          :last_route "PROXY:JP-Edge" :groups ["cat-research"]}
+         {:domain "dl.acm.org" :first_seen_ts "2026-11-12T15:10:00Z" :last_seen_ts "2026-12-09T20:38:00Z"
+          :last_rtt_ms 1845 :last_grade "D" :worst_rtt_ms 2890 :worst_grade "F" :sample_count 28 :fail_count 4
+          :last_route "DIRECT" :groups ["cat-research" "intl-route-needed"]}
+         {:domain "doubleclick.net" :first_seen_ts "2026-11-08T12:00:00Z" :last_seen_ts "2026-12-09T20:18:00Z"
+          :last_rtt_ms -1 :last_grade "F" :worst_rtt_ms 2750 :worst_grade "F" :sample_count 73 :fail_count 61
+          :last_route "DIRECT" :groups ["risk-fraud-ads"]}
+         {:domain "feishu.cn" :first_seen_ts "2026-11-01T08:00:00Z" :last_seen_ts "2026-12-09T20:59:00Z"
+          :last_rtt_ms 24 :last_grade "A" :worst_rtt_ms 92 :worst_grade "B" :sample_count 840 :fail_count 0
+          :last_route "DIRECT" :groups ["cat-work"]}
+         {:domain "github.com" :first_seen_ts "2026-11-01T08:10:00Z" :last_seen_ts "2026-12-09T20:56:00Z"
+          :last_rtt_ms 118 :last_grade "B" :worst_rtt_ms 390 :worst_grade "C" :sample_count 512 :fail_count 1
+          :last_route "PROXY:HK-IPLC" :groups ["cat-research" "cat-work"]}
+         {:domain "nature.com" :first_seen_ts "2026-11-18T13:20:00Z" :last_seen_ts "2026-12-09T18:45:00Z"
+          :last_rtt_ms 485 :last_grade "C" :worst_rtt_ms 890 :worst_grade "D" :sample_count 19 :fail_count 0
+          :last_route "DIRECT" :groups ["cat-research"]}
+         {:domain "pkg.go.dev" :first_seen_ts "2026-11-02T09:40:00Z" :last_seen_ts "2026-12-09T20:52:00Z"
+          :last_rtt_ms 96 :last_grade "B" :worst_rtt_ms 245 :worst_grade "B" :sample_count 145 :fail_count 0
+          :last_route "PROXY:HK-IPLC" :groups ["cat-research" "cat-work"]}
+         {:domain "telemetry.example-ads.net" :first_seen_ts "2026-11-11T06:15:00Z" :last_seen_ts "2026-12-09T20:49:00Z"
+          :last_rtt_ms 295 :last_grade "C" :worst_rtt_ms 670 :worst_grade "C" :sample_count 112 :fail_count 0
+          :last_route "DIRECT" :groups ["risk-fraud-ads"]}]))
 
 (def ^:private loopback-initial-inbox
   [{:root_domain "blocked-research.org"
@@ -381,6 +472,34 @@
                           :ticks [{:pos 0 :label "0"} {:pos 800 :label "800"} {:pos 2500 :label "2500"}]}}
                :items items}]}))
 
+(defn- apply-loopback-assignment [rows inbox {:keys [domain groups replace]}]
+  (let [d (text/ascii-lower (str/trim (str (or domain ""))))
+        clean-gs (vec (order/sort-strings
+                       (distinct (remove #(or (str/blank? (str %)) (= "-" (str %)))
+                                         (map #(str/replace (str/trim (str %)) #"\.txt$" "")
+                                              (or groups []))))))]
+    (if (str/blank? d)
+      [rows inbox 0]
+      (let [matches-row? (fn [r]
+                           (let [rd (text/ascii-lower (str (:domain r "")))]
+                             (or (= rd d)
+                                 (str/ends-with? rd (str "." d)))))
+            rows' (mapv (fn [r]
+                          (if (matches-row? r)
+                            (if replace
+                              (assoc r :groups clean-gs)
+                              (update r :groups #(vec (order/sort-strings (distinct (into (vec %) clean-gs))))))
+                            r))
+                        rows)
+            inbox' (if (seq clean-gs)
+                     (filterv (fn [it]
+                                (let [ir (text/ascii-lower (str (:root_domain it "")))]
+                                  (not (or (= ir d)
+                                           (str/ends-with? d (str "." ir))))))
+                              inbox)
+                     inbox)]
+        [rows' inbox' (- (count inbox) (count inbox'))]))))
+
 (defn make-loopback-contract
   "Pure .cljc loopback handler implementing NetLedger's JSON-RPC 2.0 contract across all
   3 scenarios (`\"normal\"`, `\"edge_hallucination\"`, `\"format_drift_patch\"`) for fast
@@ -494,31 +613,30 @@
              (respond! {:items items}))
 
            ("ledger/classify" "groups/apply-tags")
-           (let [assigns (or (:assignments params)
-                             (when (:domain params)
-                               [{:domain (:domain params) :groups (:groups params)}]))
-                 assigned-map (into {}
-                                    (keep (fn [a]
-                                            (let [d (text/ascii-lower (str/trim (str (:domain a ""))))
-                                                  gs (vec (:groups a))]
-                                              (when (and (seq d) (seq gs)) [d gs]))))
-                                    assigns)]
-             (swap! st (fn [s]
-                         (-> s
-                             (update :inbox (fn [inb]
-                                              (filterv #(not (contains? assigned-map (:root_domain %))) inb)))
-                             (update :rows (fn [rs]
-                                             (mapv (fn [r]
-                                                     (if-some [gs (some (fn [[root gvec]]
-                                                                          (when (or (= (:domain r) root)
-                                                                                    (str/ends-with? (:domain r) (str "." root)))
-                                                                            gvec))
-                                                                        assigned-map)]
-                                                       (update r :groups #(order/sort-strings (distinct (into (vec %) gs))))
-                                                       r))
-                                                   rs))))))
-             (respond! {:updated_group_files ["cat-research.txt" "intl-route-needed.txt"]
-                        :removed_from_inbox (count assigned-map)}))
+           (let [assigns (vec (or (seq (:assignments params))
+                                  (when (:domain params)
+                                    [{:domain (:domain params)
+                                      :groups (:groups params)
+                                      :replace (boolean (:replace params))}])))]
+             (let [removed-atom (atom 0)
+                   touched-files (into #{}
+                                       (mapcat (fn [a]
+                                                 (let [gs (seq (:groups a))]
+                                                   (if (seq gs)
+                                                     (map #(str (str/replace (str %) #"\.txt$" "") ".txt") gs)
+                                                     ["cat-research.txt" "intl-route-needed.txt"]))))
+                                       assigns)]
+               (swap! st (fn [s]
+                           (let [[rows' inbox' rem-cnt]
+                                 (reduce (fn [[rs inb acc] a]
+                                           (let [[rs2 inb2 cnt] (apply-loopback-assignment rs inb a)]
+                                             [rs2 inb2 (+ acc cnt)]))
+                                         [(:rows s) (:inbox s) 0]
+                                         assigns)]
+                             (reset! removed-atom rem-cnt)
+                             (assoc s :rows rows' :inbox inbox'))))
+               (respond! {:updated_group_files (vec (order/sort-strings touched-files))
+                          :removed_from_inbox @removed-atom})))
 
            "ledger/reset-worst-baseline"
            (let [targets (set (map #(text/ascii-lower (str %))
@@ -727,7 +845,9 @@
 ;; Initial Store State (Control Plane) & Data-Plane Stream Effect
 
 (def initial-db
-  {:backend-status :idle
+  {:cloview/locale :en
+   :cloview/title (nl-i18n/window-title :en)
+   :backend-status :idle
    :backend-info nil
    :design :modern
    :theme-mode :light
@@ -740,8 +860,9 @@
    :auto-schedule? true
    :model-preset "builtin-sim"
    :batch-running? false
-   :batch-summary "Ready · 30m Passive Watchdog"
-   :task-steps (default-task-steps)
+   :batch-summary-spec {:key :pipeline/ready :params {}}
+   :batch-summary (nl-i18n/t :en :pipeline/ready)
+   :task-steps (default-task-steps :en)
    :selected-step-id :step-1
 
    ;; Collector & KPI snapshot
@@ -759,6 +880,12 @@
           :audit_rejections_count 0
           :active_adapter "adapter_c"}
 
+   ;; Left Rail Quick Domain Editor & Export Target
+   :editing-domain ""
+   :editing-root-domain ""
+   :editing-groups #{}
+   :export-group "intl-route-needed"
+
    ;; Tab 1: Domain Ledger & Filters
    :rows []
    :search ""
@@ -773,9 +900,8 @@
    ;; Tab 3: Skills, archived summary & HITL staged patch / diff
    :skills default-skills
    :selected-skill "latency-health-diagnosis"
-   :archived-digest-md (str "## NetLedger Edge-Cloud Governance Ready\n\n"
-                            "Click **Run Window Now** in the top header (or **Generate Skill Digest** above) "
-                            "to stream a grounded latency health report with interactive `[domain:...]` chips.")
+   :archived-digest-welcome? true
+   :archived-digest-md (nl-i18n/t :en :digest/welcome-md)
    :pending-patch nil
    :latest-diff ""
    :latest-diff-path "scripts/merge_window.go"
@@ -783,7 +909,9 @@
 
    ;; Status banner / export notice
    :notice {:tone :neutral
-            :text "Zero-interference mode active: OS system proxy untouched; 198.18.0.0/15 fake-ip guard enabled."}})
+            :i18n-key :notice/ready
+            :params {}
+            :text (nl-i18n/t :en :notice/ready)}})
 
 (defonce store (st/create-store {:db initial-db}))
 
@@ -817,16 +945,65 @@
     "paused" :paused
     :pending))
 
-(defn- update-step-entry [steps step-kw status title subtitle elapsed-ms]
-  (mapv (fn [st-item]
-          (if (= step-kw (:id st-item))
-            (cond-> (assoc st-item :status status)
-              (seq (str title)) (assoc :title (str title))
-              (some? subtitle) (assoc :subtitle (str subtitle))
-              (and (number? elapsed-ms) (>= (long elapsed-ms) 0))
-              (assoc :duration-text (str (long elapsed-ms) "ms")))
-            st-item))
-        steps))
+(defn- update-step-entry
+  ([steps step-kw status title subtitle elapsed-ms]
+   (update-step-entry steps step-kw status title subtitle elapsed-ms nil nil))
+  ([steps step-kw status title subtitle elapsed-ms sub-key sub-params]
+   (mapv (fn [st-item]
+           (if (= step-kw (:id st-item))
+             (cond-> (-> st-item
+                         (assoc :status status)
+                         (dissoc :sub-key :sub-params))
+               (seq (str title)) (assoc :title (str title))
+               (some? subtitle) (assoc :subtitle (str subtitle))
+               sub-key (assoc :sub-key sub-key :sub-params (or sub-params {}))
+               (and (number? elapsed-ms) (>= (long elapsed-ms) 0))
+               (assoc :duration-text (str (long elapsed-ms) "ms")))
+             st-item))
+         steps)))
+
+(defn- populate-quick-edit
+  "Populate `:editing-domain`, `:editing-root-domain`, `:editing-groups`, and `:export-group`
+  from explicit args or by looking up `dom` in `(:rows db)`."
+  [db dom explicit-grps explicit-root]
+  (let [d (text/ascii-lower (str/trim (str (or dom ""))))]
+    (if (str/blank? d)
+      db
+      (let [matched-row (some #(when (= d (text/ascii-lower (str (:domain % "")))) %)
+                              (:rows db []))
+            eff-grps (set (remove str/blank?
+                                  (map str
+                                       (if (some? explicit-grps)
+                                         explicit-grps
+                                         (:groups matched-row [])))))
+            raw-root (text/ascii-lower
+                      (str/trim (str (or (not-empty (str (or explicit-root "")))
+                                         (not-empty (str (:root_domain matched-row "")))
+                                         ""))))
+            eff-root (if (seq raw-root) raw-root (extract-etld+1 d))
+            pref-exp (or (when (contains? eff-grps "intl-route-needed") "intl-route-needed")
+                         (some #(when (contains? eff-grps %) %) standard-groups)
+                         (:export-group db "intl-route-needed"))]
+        (assoc db
+               :editing-domain d
+               :editing-root-domain eff-root
+               :editing-groups eff-grps
+               :export-group pref-exp)))))
+
+(defn- sync-db-locale [db raw-loc]
+  (let [norm (i18n/normalize-locale raw-loc)
+        db1 (-> (i18n/set-locale-in-db db norm)
+                (assoc :cloview/title (nl-i18n/window-title norm))
+                (update :task-steps #(localize-steps norm %)))
+        db2 (if-some [spec (:batch-summary-spec db1)]
+              (assoc db1 :batch-summary (resolve-batch-summary norm spec (:batch-summary db1)))
+              db1)
+        db3 (if (and (map? (:notice db2)) (:i18n-key (:notice db2)))
+              (assoc-in db2 [:notice :text] (resolve-notice-text norm (:notice db2)))
+              db2)]
+    (if (:archived-digest-welcome? db3)
+      (assoc db3 :archived-digest-md (nl-i18n/t norm :digest/welcome-md))
+      db3)))
 
 (defn- refresh-all-fx [db]
   {:backend/call [(snapshot-call-spec)
@@ -839,7 +1016,15 @@
 
 (def handlers
   {:events-db
-   {:netledger/backend-status
+   {:netledger/set-locale
+    (fn [db [_ loc]]
+      (sync-db-locale db loc))
+
+    :netledger/on-locale-changed
+    (fn [db [_ loc]]
+      (sync-db-locale db loc))
+
+    :netledger/backend-status
     (fn [db [_ _backend-id status info]]
       (assoc db :backend-status status :backend-info info))
 
@@ -862,6 +1047,62 @@
     :netledger/set-search
     (fn [db [_ q]]
       (assoc db :search (str (or q ""))))
+
+    :netledger/set-export-group
+    (fn [db [_ grp]]
+      (let [g (str/trim (str (or grp "")))]
+        (assoc db :export-group (if (seq g) g "intl-route-needed"))))
+
+    :netledger/pick-domain
+    (fn [db [_ dom grps root-dom]]
+      (let [db' (populate-quick-edit db dom grps root-dom)
+            d (:editing-domain db')]
+        (if (str/blank? d)
+          db
+          (assoc db'
+                 :highlighted-domain d
+                 :notice (make-notice db' :accent :notice/picked-domain
+                                      {:domain d
+                                       :count (count (:editing-groups db'))})))))
+
+    :netledger/set-editing-domain
+    (fn [db [_ raw-dom]]
+      (let [raw-s (str (or raw-dom ""))
+            norm-d (text/ascii-lower (str/trim raw-s))]
+        (if (str/blank? norm-d)
+          (assoc db
+                 :editing-domain ""
+                 :editing-root-domain "")
+          (let [matched-row (some #(when (= norm-d (text/ascii-lower (str (:domain % "")))) %)
+                                  (:rows db []))
+                eff-root (or (not-empty (str (:root_domain matched-row "")))
+                             (extract-etld+1 norm-d))]
+            (cond-> (assoc db
+                           :editing-domain raw-s
+                           :editing-root-domain eff-root)
+              matched-row
+              (assoc :editing-groups (set (:groups matched-row []))))))))
+
+    :netledger/use-editing-root-domain
+    (fn [db _]
+      (let [root-d (text/ascii-lower (str/trim (str (:editing-root-domain db ""))))]
+        (if (str/blank? root-d)
+          db
+          (assoc db
+                 :editing-domain root-d
+                 :editing-root-domain root-d))))
+
+    :netledger/toggle-editing-group
+    (fn [db [_ group-id checked?]]
+      (let [cur (set (:editing-groups db #{}))
+            next-s (if checked? (conj cur group-id) (disj cur group-id))]
+        (cond-> (assoc db :editing-groups next-s)
+          (and checked? (seq (str group-id)))
+          (assoc :export-group (str group-id)))))
+
+    :netledger/clear-editing-groups
+    (fn [db _]
+      (assoc db :editing-groups #{}))
 
     :netledger/select-skill
     (fn [db [_ sname]]
@@ -895,12 +1136,17 @@
     (fn [db [_ res]]
       (if-not (map? res)
         db
-        (let [inbox-items (vec (:inbox res []))
+        (let [rows-v (mapv (fn [r]
+                             (if (seq (str (:root_domain r "")))
+                               r
+                               (assoc r :root_domain (extract-etld+1 (:domain r)))))
+                           (:rows res []))
+              inbox-items (vec (:inbox res []))
               skills-list (if (seq (:skills res)) (vec (:skills res)) (:skills db))
               pending (:pending_patch res)]
           (cond-> (assoc db
                          :kpis (merge (:kpis db) (:kpis res))
-                         :rows (vec (:rows res []))
+                         :rows rows-v
                          :inbox inbox-items
                          :skills skills-list
                          :pending-patch pending
@@ -925,29 +1171,31 @@
         (assoc db
                :inbox items
                :inbox-selections prechecked
-               :notice {:tone :accent
-                        :text "Model category suggestions pre-checked in Inbox (not written to groups/*.txt until Commit)."})))
+               :notice (make-notice db :accent :notice/suggestions-loaded))))
 
     :netledger/export-done
     (fn [db [_ res]]
-      (assoc db
-             :notice {:tone :success
-                      :text (str "Exported " (:rule_count res 0) " rules -> "
-                                 (:clash_path res (:exported_path res))
-                                 (when (seq (str (:adguard_path res "")))
-                                   (str " & " (:adguard_path res))))}))
+      (let [paths (str (:clash_path res (:exported_path res))
+                       (when (seq (str (:adguard_path res "")))
+                         (str " & " (:adguard_path res))))]
+        (assoc db
+               :notice (make-notice db :success :notice/exported-ruleset
+                                    {:count (:rule_count res 0)
+                                     :paths paths}))))
 
     :netledger/rpc-failed
     (fn [db [_ label failure]]
       (assoc db
              :batch-running? false
-             :notice {:tone :danger
-                      :text (str label " error: " (or (:error failure) (:reason failure) failure))}))}
+             :notice (make-notice db :danger :notice/rpc-error
+                                  {:label (str label)
+                                   :detail (str (or (:error failure) (:reason failure) failure))})))}
 
    :events-fx
    {:netledger/init
     (fn [{:keys [db]} [_ opts]]
-      (let [db' (cond-> db
+      (let [loc (i18n/locale db)
+            db' (cond-> (sync-db-locale db loc)
                   (:scenario opts) (assoc :scenario (:scenario opts)))]
         (merge {:db db'
                 :netledger/stream [{:op :open :stream-id live-log-stream-id :max-chunks 2000}
@@ -955,6 +1203,73 @@
                                    {:op :append
                                     :stream-id live-log-stream-id
                                     :delta "[INFO] NetLedger Watchdog UI attached (Control/Data plane decoupled).\n"}]}
+               (refresh-all-fx db'))))
+
+    ;; Zero-typing clipboard copy & Quick-Edit save / filter
+    :netledger/copy-domain
+    (fn [{:keys [db]} [_ dom]]
+      (let [d (str/trim (str (or dom "")))]
+        (if (str/blank? d)
+          {:db db}
+          {:db (assoc db :notice (make-notice db :success :notice/copied-domain {:domain d}))
+           :clipboard/copy d})))
+
+    :netledger/filter-by-domain
+    (fn [{:keys [db]} [_ dom]]
+      (let [d (str/trim (str (or dom "")))]
+        (if (str/blank? d)
+          {:db db}
+          (let [had-grade-filter? (not= #{"All"} (:selected-grades db #{"All"}))
+                db' (assoc db
+                           :tab :ledger
+                           :search d
+                           :selected-grades #{"All"}
+                           :selected-groups #{"All"}
+                           :highlighted-domain (text/ascii-lower d)
+                           :notice (make-notice db :accent :notice/filtered-domain {:domain d}))]
+            (cond-> {:db db'}
+              had-grade-filter? (assoc :plot/render (plot-refresh-vec db')))))))
+
+    :netledger/save-editing-groups
+    (fn [{:keys [db]} _]
+      (let [dom (text/ascii-lower (str/trim (str (:editing-domain db ""))))]
+        (if (str/blank? dom)
+          {:db db}
+          (let [sorted-grps (vec (order/sort-strings (seq (:editing-groups db #{}))))]
+            {:db db
+             :backend/call {:backend :netledger
+                            :method "ledger/classify"
+                            :params {:domain dom
+                                     :groups sorted-grps
+                                     :replace true}
+                            :on-success [:netledger/editing-groups-saved dom sorted-grps]
+                            :on-failure [:netledger/rpc-failed "Save Groups"]}}))))
+
+    :netledger/editing-groups-saved
+    (fn [{:keys [db]} [_ dom sorted-grps res]]
+      (let [files-str (let [fs (:updated_group_files res [])]
+                        (if (seq fs) (str/join ", " fs) "groups/*.txt"))
+            notice (if (seq sorted-grps)
+                     (make-notice db :success :notice/saved-domain-groups
+                                  {:domain dom
+                                   :groups (str/join ", " sorted-grps)
+                                   :files files-str})
+                     (make-notice db :success :notice/cleared-domain-groups
+                                  {:domain dom
+                                   :files files-str}))
+            db' (cond-> (assoc db
+                               :editing-domain dom
+                               :editing-groups (set sorted-grps)
+                               :highlighted-domain dom
+                               :notice notice)
+                  (seq sorted-grps)
+                  (assoc :export-group (first sorted-grps)))]
+        (merge {:db db'
+                :netledger/stream [{:op :append
+                                    :stream-id live-log-stream-id
+                                    :delta (str "[INFO] Quick-Edit updated groups for " dom
+                                                " -> [" (str/join ", " sorted-grps) "] ("
+                                                files-str ")\n")}]}
                (refresh-all-fx db'))))
 
     ;; Data-Plane $/stream router: zero app-db token concatenation!
@@ -965,7 +1280,7 @@
         (let [ch (str (:channel item ""))
               delta (str (:delta item ""))]
           (cond
-            (or (zero? (count delta)))
+            (zero? (count delta))
             {}
 
             (= ch "log")
@@ -981,21 +1296,23 @@
     (fn [{:keys [db]} [_ val]]
       (if-not (map? val)
         {:db db}
-        (let [skw (step-index->kw (:step_index val))
+        (let [loc (i18n/locale db)
+              skw (step-index->kw (:step_index val))
               st-kw (normalize-step-status (:status val))
               gate (:approval_gate val)
               steps' (update-step-entry (:task-steps db)
                                         skw
                                         st-kw
-                                        (:title val)
+                                        (nl-i18n/t loc (step-title-key skw))
                                         (:subtitle val)
                                         (:elapsed_ms val))
-              db' (cond-> (assoc db
-                                 :task-steps steps'
-                                 :batch-summary (if (= st-kw :awaiting-approval)
-                                                  "Paused: Awaiting HITL Patch Sign-Off"
-                                                  (str "Running " (or (:window_id val) "window") " · "
-                                                       (long (:elapsed_ms val 0)) "ms")))
+              db1 (assoc db :task-steps steps')
+              db2 (if (= st-kw :awaiting-approval)
+                    (assoc-batch-summary db1 :pipeline/paused-hitl)
+                    (assoc-batch-summary db1 :pipeline/running-progress
+                                         {:window (or (:window_id val) "window")
+                                          :ms (long (:elapsed_ms val 0))}))
+              db' (cond-> db2
                     (map? gate)
                     (assoc :pending-patch gate
                            :latest-diff (str (:unified_diff gate ""))
@@ -1048,15 +1365,18 @@
     (fn [{:keys [db]} _]
       (if (:batch-running? db)
         {:db db}
-        (let [scen (:scenario db "normal")
+        (let [loc (i18n/locale db)
+              scen (:scenario db "normal")
               skill (:selected-skill db "latency-health-diagnosis")
-              fresh-steps (-> (default-task-steps)
+              fresh-steps (-> (default-task-steps loc)
                               (assoc-in [0 :status] :in-progress)
-                              (assoc-in [0 :subtitle] (str "Auditing " scen " window...")))
-              db' (assoc db
-                         :batch-running? true
-                         :batch-summary (str "Running batch (" scen ")...")
-                         :task-steps fresh-steps)]
+                              (assoc-in [0 :sub-key] :step-1/auditing-sub)
+                              (assoc-in [0 :sub-params] {:scenario scen})
+                              (assoc-in [0 :subtitle] (nl-i18n/t loc :step-1/auditing-sub {:scenario scen})))
+              db' (-> db
+                      (assoc :batch-running? true
+                             :task-steps fresh-steps)
+                      (assoc-batch-summary :pipeline/running {:scenario scen}))]
           {:db db'
            :netledger/stream [{:op :reset :stream-id digest-stream-id}]
            :backend/stream {:backend :netledger
@@ -1071,9 +1391,9 @@
 
     :netledger/cancel-batch
     (fn [{:keys [db]} _]
-      {:db (assoc db
-                  :batch-running? false
-                  :batch-summary "Batch cancelled by operator")
+      {:db (-> db
+               (assoc :batch-running? false)
+               (assoc-batch-summary :pipeline/cancelled))
        :backend/cancel {:backend :netledger :id :netledger/active-batch}})
 
     :netledger/batch-finished
@@ -1082,29 +1402,33 @@
             awaiting? (= state-str "awaiting_hitl_approval")
             verdict (str (:cloud_audit_verdict res "NOT_INVOKED"))
             snap-md (:text (stream/snapshot digest-stream-id))
-            arch-md (or (not-empty (str (:markdown res "")))
-                        (not-empty snap-md)
-                        (:archived-digest-md db))
-            summary-txt (cond
-                          awaiting? "Paused at Step 2 · Staged Patch Awaiting HITL"
-                          (= verdict "REJECT_EDGE_HALLUCINATION") "Completed · Cloud Gate Terminated False Alarm"
-                          :else (str "Completed · +" (:merged_domains res 0) " domains, +"
-                                     (:new_inbox_roots res 0) " inbox roots"))
+            new-md (or (not-empty (str (:markdown res "")))
+                       (not-empty snap-md))
+            arch-md (or new-md (:archived-digest-md db))
+            db1 (cond
+                  awaiting?
+                  (assoc-batch-summary db :pipeline/paused-step2)
+
+                  (= verdict "REJECT_EDGE_HALLUCINATION")
+                  (assoc-batch-summary db :pipeline/completed-audit-reject)
+
+                  :else
+                  (assoc-batch-summary db :pipeline/completed-normal
+                                       {:merged (:merged_domains res 0)
+                                        :roots (:new_inbox_roots res 0)}))
             notice (cond
                      awaiting?
-                     {:tone :warning
-                      :text "Cloud tool_patch staged in scripts/staging/ (production script 0 bytes changed). Review diff & approve or reject."}
+                     (make-notice db1 :warning :notice/hitl-awaiting)
 
                      (= verdict "REJECT_EDGE_HALLUCINATION")
-                     {:tone :warning
-                      :text "REJECT_INVALID_REQUEST: Cloud pre-flight audit circuit-broke Edge Punycode hallucination & logged to audit-rejections.jsonl."}
+                     (make-notice db1 :warning :notice/audit-rejected)
 
                      :else
-                     {:tone :success
-                      :text (str "Window merged atomically (0 Cloud calls, +" (:new_inbox_roots res 0) " folded eTLD+1 roots).")})
-            db' (cond-> (assoc db
+                     (make-notice db1 :success :notice/window-merged
+                                  {:roots (:new_inbox_roots res 0)}))
+            db' (cond-> (assoc db1
                                :batch-running? false
-                               :batch-summary summary-txt
+                               :archived-digest-welcome? (if (some? new-md) false (:archived-digest-welcome? db1))
                                :archived-digest-md arch-md
                                :notice notice)
                   (map? (:pending_patch res))
@@ -1115,14 +1439,16 @@
 
     :netledger/batch-failed
     (fn [{:keys [db]} [_ failure]]
-      (let [cancelled? (= :cancelled (:reason failure))]
-        {:db (assoc db
+      (let [cancelled? (= :cancelled (:reason failure))
+            db1 (if cancelled?
+                  (assoc-batch-summary db :pipeline/cancelled)
+                  (assoc-batch-summary db :pipeline/halted-error))]
+        {:db (assoc db1
                     :batch-running? false
-                    :batch-summary (if cancelled? "Cancelled" "Batch halted on error")
-                    :notice {:tone (if cancelled? :neutral :danger)
-                             :text (if cancelled?
-                                     "Active stream cancelled cleanly (< 50ms)."
-                                     (str "Batch error: " (or (:error failure) (:reason failure))))})}))
+                    :notice (if cancelled?
+                              (make-notice db1 :neutral :notice/stream-cancelled)
+                              (make-notice db1 :danger :notice/batch-error
+                                           {:detail (str (or (:error failure) (:reason failure)))})))}))
 
     ;; HITL Patch Governance (Approve / Reject / Rollback)
     :netledger/approve-patch
@@ -1131,7 +1457,7 @@
             gid (or gate-id-arg (:gate_id patch))]
         (if (str/blank? (str gid))
           {:db db}
-          {:db (assoc db :notice {:tone :accent :text (str "Approving " gid " & creating .bak backup...")})
+          {:db (assoc db :notice (make-notice db :accent :notice/approving-patch {:gate (str gid)}))
            :backend/call {:backend :netledger
                           :method "patch/approve"
                           :params {:gate_id (str gid)
@@ -1142,23 +1468,33 @@
 
     :netledger/patch-approved
     (fn [{:keys [db]} [_ res]]
-      (let [steps' (-> (:task-steps db)
-                       (update-step-entry :step-2 :done "2. Cloud Pre-Flight Gate & Patch"
-                                          (str "Approved & backed up (" (:gate_id res) ")") nil)
-                       (update-step-entry :step-3 :done "3. eTLD+1 Inbox Folding"
-                                          "Replayed v2 window merge" nil))
-            db' (assoc db
-                       :pending-patch nil
-                       :has-backup? true
-                       :task-steps steps'
-                       :batch-summary (str "Patch Applied (.bak saved) · " (:replay_merged_domains res 0) " domains merged")
-                       :notice {:tone :success
-                                :text (str "Approved " (:gate_id res) " -> saved " (:backup_path res)
-                                           " and replayed " (:replay_merged_domains res 0) " domains.")})]
+      (let [loc (i18n/locale db)
+            gid (str (:gate_id res))
+            steps' (-> (:task-steps db)
+                       (update-step-entry :step-2 :done
+                                          (nl-i18n/t loc :step-2/title)
+                                          (nl-i18n/t loc :step-2/approved-sub {:gate gid})
+                                          nil
+                                          :step-2/approved-sub {:gate gid})
+                       (update-step-entry :step-3 :done
+                                          (nl-i18n/t loc :step-3/title)
+                                          (nl-i18n/t loc :step-3/replayed-sub)
+                                          nil
+                                          :step-3/replayed-sub {}))
+            cnt (:replay_merged_domains res 0)
+            db' (-> db
+                    (assoc :pending-patch nil
+                           :has-backup? true
+                           :task-steps steps'
+                           :notice (make-notice db :success :notice/patch-approved
+                                                {:gate gid
+                                                 :backup (str (:backup_path res))
+                                                 :count cnt}))
+                    (assoc-batch-summary :pipeline/patch-applied {:count cnt}))]
         (merge {:db db'
                 :netledger/stream [{:op :append
                                     :stream-id live-log-stream-id
-                                    :delta (str "[INFO] HITL approved " (:gate_id res)
+                                    :delta (str "[INFO] HITL approved " gid
                                                 "; backup saved to " (:backup_path res) "\n")}]}
                (refresh-all-fx db'))))
 
@@ -1176,16 +1512,18 @@
 
     :netledger/patch-rejected
     (fn [{:keys [db]} [_ res]]
-      (let [steps' (update-step-entry (:task-steps db) :step-2 :failed
-                                      "2. Cloud Pre-Flight Gate & Patch"
-                                      "Rejected by operator (production script intact)" nil)
-            db' (assoc db
-                       :pending-patch nil
-                       :task-steps steps'
-                       :batch-summary "Patch Rejected · Production Script Untouched"
-                       :notice {:tone :warning
-                                :text (str "Staging purged; production script 100% intact ("
-                                           (:quarantined_rows res 0) " rows quarantined).")})]
+      (let [loc (i18n/locale db)
+            steps' (update-step-entry (:task-steps db) :step-2 :failed
+                                      (nl-i18n/t loc :step-2/title)
+                                      (nl-i18n/t loc :step-2/rejected-sub)
+                                      nil
+                                      :step-2/rejected-sub {})
+            db' (-> db
+                    (assoc :pending-patch nil
+                           :task-steps steps'
+                           :notice (make-notice db :warning :notice/patch-rejected
+                                                {:count (:quarantined_rows res 0)}))
+                    (assoc-batch-summary :pipeline/patch-rejected))]
         (merge {:db db'
                 :netledger/stream [{:op :append
                                     :stream-id live-log-stream-id
@@ -1205,9 +1543,9 @@
     :netledger/patch-rolled-back
     (fn [{:keys [db]} [_ res]]
       (let [db' (assoc db
-                       :notice {:tone :success
-                                :text (str "Rolled back production script from " (:restored_from res)
-                                           " (SHA " (short-sha (:restored_sha256 res)) ").")})]
+                       :notice (make-notice db :success :notice/patch-rolled-back
+                                            {:from (str (:restored_from res))
+                                             :sha (short-sha (:restored_sha256 res))}))]
         (merge {:db db'
                 :netledger/stream [{:op :append
                                     :stream-id live-log-stream-id
@@ -1224,7 +1562,11 @@
 
     :netledger/toggle-group-filter
     (fn [{:keys [db]} [_ group-id checked?]]
-      {:db (assoc db :selected-groups (toggle-filter-set (:selected-groups db) group-id checked?))})
+      (let [next-grps (toggle-filter-set (:selected-groups db) group-id checked?)
+            clean (disj next-grps "All")]
+        {:db (cond-> (assoc db :selected-groups next-grps)
+               (= 1 (count clean))
+               (assoc :export-group (first clean)))}))
 
     :netledger/on-grade-bar-click
     (fn [{:keys [db]} [_ hit]]
@@ -1242,7 +1584,13 @@
       (let [dom (text/ascii-lower (str (or (get-in hit [:item :label]) (:x-label hit) "")))]
         (if (str/blank? dom)
           {:db db}
-          {:db (assoc db :highlighted-domain dom)})))
+          (let [db' (-> db
+                        (populate-quick-edit dom nil nil)
+                        (assoc :highlighted-domain dom))]
+            {:db (assoc db'
+                        :notice (make-notice db' :accent :notice/picked-domain
+                                             {:domain dom
+                                              :count (count (:editing-groups db'))}))}))))
 
     :netledger/on-citation-click
     (fn [{:keys [db]} [_ payload]]
@@ -1258,14 +1606,14 @@
                                      (:domain r)))
                                  rows)
                            raw-id)
-                db' (assoc db
-                           :tab :ledger
-                           :selected-grades #{"All"}
-                           :selected-groups #{"All"}
-                           :search ""
-                           :highlighted-domain target
-                           :notice {:tone :accent
-                                    :text (str "Jumped from Skill Digest citation to domain [" target "].")})]
+                db1 (-> db
+                        (populate-quick-edit target nil nil)
+                        (assoc :tab :ledger
+                               :selected-grades #{"All"}
+                               :selected-groups #{"All"}
+                               :search ""
+                               :highlighted-domain target))
+                db' (assoc db1 :notice (make-notice db1 :accent :notice/citation-jump {:domain target}))]
             {:db db'
              :plot/render (plot-refresh-vec db')}))))
 
@@ -1281,8 +1629,7 @@
     :netledger/baseline-reset-done
     (fn [{:keys [db]} [_ domain _res]]
       (let [db' (assoc db
-                       :notice {:tone :success
-                                :text (str "Reset historical worst RTT baseline for " domain " to current RTT.")})]
+                       :notice (make-notice db :success :notice/baseline-reset {:domain (str domain)}))]
         (merge {:db db'} (refresh-all-fx db'))))
 
     ;; Tab 2 Inbox Suggest & Commit
@@ -1304,8 +1651,7 @@
                                           {:domain root :groups gs}))))
                               (:inbox-selections db))]
         (if (empty? assignments)
-          {:db (assoc db :notice {:tone :warning
-                                  :text "Select at least one group chip (or click Suggest Categories) before committing."})}
+          {:db (assoc db :notice (make-notice db :warning :notice/select-group-first))}
           {:db db
            :backend/call {:backend :netledger
                           :method "ledger/classify"
@@ -1315,23 +1661,22 @@
 
     :netledger/commit-groups-done
     (fn [{:keys [db]} [_ cnt res]]
-      (let [db' (assoc db
+      (let [files-str (str/join ", " (:updated_group_files res []))
+            db' (assoc db
                        :inbox-selections {}
-                       :notice {:tone :success
-                                :text (str "Committed " cnt " root domain(s) into "
-                                           (str/join ", " (:updated_group_files res [])))})]
+                       :notice (make-notice db :success :notice/committed-inbox
+                                            {:count cnt :files files-str}))]
         (merge {:db db'
                 :netledger/stream [{:op :append
                                     :stream-id live-log-stream-id
-                                    :delta (str "[INFO] Updated groups/*.txt: "
-                                                (str/join ", " (:updated_group_files res [])) "\n")}]}
+                                    :delta (str "[INFO] Updated groups/*.txt: " files-str "\n")}]}
                (refresh-all-fx db'))))
 
     ;; Tab 3 On-Demand Skill Digest Stream
     :netledger/run-skill-digest
     (fn [{:keys [db]} _]
       (let [sname (:selected-skill db "latency-health-diagnosis")]
-        {:db (assoc db :notice {:tone :accent :text (str "Streaming skill digest: " sname "...")})
+        {:db (assoc db :notice (make-notice db :accent :notice/streaming-skill {:skill sname}))
          :netledger/stream [{:op :reset :stream-id digest-stream-id}]
          :backend/stream {:backend :netledger
                           :id :netledger/active-skill
@@ -1344,19 +1689,24 @@
     :netledger/skill-digest-done
     (fn [{:keys [db]} [_ res]]
       (let [snap-md (:text (stream/snapshot digest-stream-id))
-            md (or (not-empty (str (:markdown res "")))
-                   (not-empty snap-md)
-                   (:archived-digest-md db))]
+            new-md (or (not-empty (str (:markdown res "")))
+                       (not-empty snap-md))
+            md (or new-md (:archived-digest-md db))]
         {:db (assoc db
+                    :archived-digest-welcome? (if (some? new-md) false (:archived-digest-welcome? db))
                     :archived-digest-md md
-                    :notice {:tone :success
-                             :text (str "Skill digest archived to " (:saved_path res "reports/"))})}))
+                    :notice (make-notice db :success :notice/skill-archived
+                                         {:path (str (:saved_path res "reports/"))}))}))
 
     ;; Ruleset Export
     :netledger/export-ruleset
     (fn [{:keys [db]} _]
-      (let [sel-grps (disj (set (:selected-groups db #{"All"})) "All")
-            target-grp (if (= 1 (count sel-grps)) (first sel-grps) "intl-route-needed")]
+      (let [explicit-grp (str/trim (str (:export-group db "")))
+            sel-grps (disj (set (:selected-groups db #{"All"})) "All")
+            target-grp (cond
+                         (seq explicit-grp) explicit-grp
+                         (= 1 (count sel-grps)) (first sel-grps)
+                         :else "intl-route-needed")]
         {:db db
          :backend/call {:backend :netledger
                         :method "groups/export-ruleset"
@@ -1389,10 +1739,12 @@
       nil)))
 
 (defn register!
-  "Register Cloview composite components, `cloview.bridge.plot`, Data-Plane stream effect,
-  and NetLedger store handlers."
+  "Register Cloview composite components, `cloview.core.i18n`, `cloview.fx.clipboard`,
+  `cloview.bridge.plot`, Data-Plane stream effect, and NetLedger store handlers."
   []
   (comps/register!)
+  (i18n/register! {:on-change [:netledger/on-locale-changed]})
+  (clipboard/install!)
   (plot/install! {:backend :netledger})
   (st/reg-fx :netledger/stream execute-stream-ops!)
   (st/register-handlers! handlers)
@@ -1418,103 +1770,134 @@
                                 (some #(contains? selected-groups %) (:groups r []))))))
              rows)))))
 
-(defn- adapter-short-label [adapter-id]
+(defn- adapter-short-label [loc adapter-id]
   (case (str (or adapter-id "adapter_c"))
-    "adapter_a" "Adapter A: Mihomo"
-    "adapter_b" "Adapter B: Socket"
-    "Adapter C: Replay"))
+    "adapter_a" (nl-i18n/t loc :header/adapter-a)
+    "adapter_b" (nl-i18n/t loc :header/adapter-b)
+    (nl-i18n/t loc :header/adapter-c)))
+
+(defn- kpi-adapter-value [loc adapter-id]
+  (case (str (or adapter-id "adapter_c"))
+    "adapter_a" (nl-i18n/t loc :kpi/adapter-a)
+    "adapter_b" (nl-i18n/t loc :kpi/adapter-b)
+    (nl-i18n/t loc :kpi/adapter-c)))
+
+(defn- localized-skill-label [loc s]
+  (let [sname (str (:name s ""))]
+    (case sname
+      "latency-health-diagnosis" (nl-i18n/t loc :skill/latency-health-diagnosis)
+      "browsing-focus-digest"    (nl-i18n/t loc :skill/browsing-focus-digest)
+      "unknown-domain-triage"    (nl-i18n/t loc :skill/unknown-domain-triage)
+      (or (:title s) sname))))
 
 (def ^:private top-header*
   (memo/memo-view
-   (fn [design mode bstatus collector scenario auto-schedule? batch-running? model-preset]
+   (fn [locale design mode bstatus collector scenario auto-schedule? batch-running? model-preset]
      (let [p (theme/palette design mode)
-           ad-id (:active_adapter collector "adapter_c")
-           edge-p (get-in collector [:edge_llm :provider] "builtin-sim")]
+           tr (nl-i18n/tr locale)
+           ad-id (:active_adapter collector "adapter_c")]
        [:cloview/header-bar
         {:design design
          :theme p
+         :style {:padding [6 10]}
          :test-id "netledger-header"
          :leading
-         [:ui/row {:gap 6 :align :center}
+         [:ui/row {:gap 5 :align :center}
           [:ui/text {:key :brand
                      :test-id "netledger-title"
-                     :text "NetLedger"
+                     :text (tr :header/brand)
                      :style (assoc (theme/text-style p :subheading) :font-weight :bold)}]
           [:cloview/badge {:key :adapter
                            :test-id "badge-adapter-status"
                            :tone (if (= bstatus :ready) :success :neutral)
                            :design design
                            :theme p
-                           :text (adapter-short-label ad-id)}]
+                           :text (adapter-short-label locale ad-id)}]
           [:cloview/badge {:key :fakeip
                            :test-id "badge-fakeip-guard"
                            :tone :accent
                            :design design
                            :theme p
-                           :text "Fake-IP Guard"}]
-          [:cloview/badge {:key :model-badge
-                           :test-id "badge-model-tier"
-                           :tone :neutral
-                           :design design
-                           :theme p
-                           :text (str "Edge: " edge-p)}]]
+                           :text (tr :header/fakeip-guard)}]
+          [:ui/select {:key :model-sel
+                       :test-id "select-model-preset"
+                       :options (model-preset-options-for locale)
+                       :value (or model-preset "builtin-sim")
+                       :style {:width 108}
+                       :on-select [:netledger/set-model-preset]}]]
          :center
-         [:ui/row {:gap 8 :align :center}
+         [:ui/row {:gap 6 :align :center}
           [:ui/select {:key :scen
                        :test-id "select-scenario"
-                       :options scenario-options
+                       :options (scenario-options-for locale)
                        :value (or scenario "normal")
-                       :style {:width 212}
+                       :style {:width 188}
                        :on-select [:netledger/set-scenario]}]
           (if batch-running?
             [:ui/button {:key :cancel-btn
                          :test-id "btn-cancel-batch"
-                         :label "Cancel Run"
+                         :label (tr :header/cancel-run)
                          :design design
                          :variant :danger
+                         :style {:padding [4 10]}
                          :on-press [:netledger/cancel-batch]}]
             [:ui/button {:key :run-btn
                          :test-id "btn-run-window-now"
-                         :label "Run Window Now"
+                         :label (tr :header/run-now)
                          :design design
                          :variant :primary
+                         :style {:padding [4 10]}
                          :on-press [:netledger/run-window-now]}])
           [:ui/toggle {:key :sched
                        :test-id "toggle-auto-schedule"
-                       :label "30m Auto"
+                       :label (tr :header/auto-30m)
                        :checked (boolean auto-schedule?)
-                       :style {:padding [4 10]}
+                       :style {:padding [4 8]}
                        :on-toggle [:netledger/toggle-auto-schedule]}]]
          :trailing
-         [:ui/row {:gap 6 :align :center}
-          [:ui/select {:key :model-sel
-                       :test-id "select-model-preset"
-                       :options model-preset-options
-                       :value (or model-preset "builtin-sim")
-                       :style {:width 118}
-                       :on-select [:netledger/set-model-preset]}]
-          (for [[did dlabel] [[:fluent "Fluent"] [:gnome "GNOME"] [:modern "Modern"]]
+         [:ui/row {:gap 5 :align :center}
+          [:cloview/locale-switcher
+           {:key :loc-sw
+            :locales i18n/default-locale-options
+            :selected locale
+            :on-select [:netledger/set-locale]
+            :mode :pills
+            :design design
+            :theme p
+            :test-id "locale-switcher"}]
+          (for [[did dkey] [[:fluent :design/fluent]
+                            [:gnome :design/gnome]
+                            [:modern :design/modern]]
                 :let [active? (= did design)]]
             [:ui/button {:key did
                          :test-id (str "design-" (name did))
-                         :label dlabel
+                         :label (tr dkey)
                          :design design
                          :variant (if active? :primary :secondary)
                          :style {:padding [4 8]}
                          :on-press [:netledger/set-design did]}])
           [:ui/button {:key :theme-btn
                        :test-id "toggle-theme"
-                       :label (if (= :dark mode) "Light Mode" "Dark Mode")
+                       :label (if (= :dark mode) (tr :header/light-mode) (tr :header/dark-mode))
                        :design design
                        :variant :secondary
-                       :style {:padding [4 10]}
+                       :style {:padding [4 8]}
                        :on-press [:netledger/toggle-theme]}]]}]))))
 
 (def ^:private left-rail*
   (memo/memo-view
-   (fn [design mode batch-summary task-steps selected-step-id pending-patch
-        search selected-grades selected-groups notice]
-     (let [p (theme/palette design mode)]
+   (fn [locale design mode batch-summary-spec batch-summary task-steps selected-step-id
+        pending-patch editing-domain editing-root-domain editing-groups
+        search selected-grades selected-groups export-group notice]
+     (let [p (theme/palette design mode)
+           tr (nl-i18n/tr locale)
+           eff-summary (resolve-batch-summary locale batch-summary-spec batch-summary)
+           eff-steps (localize-steps locale task-steps)
+           norm-edit-dom (text/ascii-lower (str/trim (str (or editing-domain ""))))
+           blank-edit? (str/blank? norm-edit-dom)
+           show-use-root? (and (not blank-edit?)
+                               (seq (str (or editing-root-domain "")))
+                               (not= editing-root-domain norm-edit-dom))]
        [:ui/scroll {:direction :vertical
                     :test-id "netledger-rail-scroll"
                     :style {:background (:bg-canvas p)}}
@@ -1523,11 +1906,12 @@
          [:cloview/task-steps
           {:key :steps
            :test-id "task-steps-batch"
-           :summary batch-summary
+           :summary eff-summary
            :expanded? true
-           :steps task-steps
+           :steps eff-steps
            :selected-step-id selected-step-id
            :on-select-step [:netledger/select-step]
+           :locale locale
            :design design
            :theme p}]
 
@@ -1539,81 +1923,175 @@
              :gate-id (:gate_id pending-patch)
              :kind "tool-patch"
              :tone :warning
-             :title "Script Patch Awaiting HITL Sign-Off"
+             :title (tr :hitl/title)
              :description (or (:rationale pending-patch)
-                              "Cloud proposed a parser update staged in scripts/staging/.")
-             :details [{:label "Target" :value (or (:target_script pending-patch) "scripts/merge_window.go")}
-                       {:label "Base SHA" :value (short-sha (:expected_base_sha256 pending-patch))}
-                       {:label "Dry-Run" :value (or (:dryrun_summary pending-patch) "Verified")}]
-             :approve-label "Approve & Backup .bak"
-             :reject-label "Reject Patch"
-             :extra-action {:label "View Diff"
+                              (tr :hitl/default-desc))
+             :details [{:label (tr :hitl/target)
+                        :value (or (:target_script pending-patch) "scripts/merge_window.go")}
+                       {:label (tr :hitl/base-sha)
+                        :value (short-sha (:expected_base_sha256 pending-patch))}
+                       {:label (tr :hitl/dry-run)
+                        :value (or (:dryrun_summary pending-patch) (tr :hitl/verified))}]
+             :approve-label (tr :hitl/approve)
+             :reject-label (tr :hitl/reject)
+             :extra-action {:label (tr :hitl/view-diff)
                             :test-id "btn-view-staged-diff"
                             :on-press [:netledger/set-tab :digest]}
              :on-approve [:netledger/approve-patch]
              :on-reject [:netledger/reject-patch]
+             :locale locale
              :design design
              :theme p}])
 
-         ;; 3. Grade & Group Governance Filters + Ruleset Export
+         ;; 3. Card A — Selected Domain Quick-Edit (1-click zero-typing group governance)
          [:cloview/card
-          {:key :filters
-           :title "Ledger Filters & Ruleset Export"
-           :subtitle "Filter by latency grade, plain-text group, or domain substring"
+          {:key :quick-edit
+           :test-id "card-quick-domain-edit"
+           :title (tr :quick-edit/title)
+           :subtitle (tr :quick-edit/subtitle)
            :shadow :none
            :design design
            :theme p
            :gap 8}
-          [:ui/text-input {:key :search
-                           :test-id "input-domain-search"
-                           :value (or search "")
-                           :placeholder "Search domain (e.g. acm.org, github)"
-                           :on-change [:netledger/set-search]}]
+          [:ui/row {:key :target-row :gap 6 :align :center}
+           [:ui/text-input {:key :target-in
+                            :test-id "input-target-domain"
+                            :grow 1
+                            :value (or editing-domain "")
+                            :placeholder (tr :quick-edit/placeholder)
+                            :on-change [:netledger/set-editing-domain]}]
+           [:ui/button {:key :copy-target
+                        :test-id "btn-copy-target-domain"
+                        :label (tr :quick-edit/copy)
+                        :design design
+                        :variant :secondary
+                        :style {:padding [4 8]}
+                        :disabled? blank-edit?
+                        :on-press [:netledger/copy-domain editing-domain]}]
+           [:ui/button {:key :filter-target
+                        :test-id "btn-filter-target-domain"
+                        :label (tr :quick-edit/filter)
+                        :design design
+                        :variant :secondary
+                        :style {:padding [4 8]}
+                        :disabled? blank-edit?
+                        :on-press [:netledger/filter-by-domain editing-domain]}]]
+          (when show-use-root?
+            [:ui/row {:key :root-row :gap 6 :align :center}
+             [:ui/button {:key :use-root
+                          :test-id "btn-use-root-domain"
+                          :label (tr :quick-edit/use-root {:root editing-root-domain})
+                          :design design
+                          :variant :subtle
+                          :style {:padding [3 8]}
+                          :on-press [:netledger/use-editing-root-domain]}]])
+          [:ui/text {:key :edit-glbl
+                     :text (tr :quick-edit/groups-label)
+                     :style (theme/text-style p :label)}]
+          [:cloview/chip-group {:key :edit-chips
+                                :test-id "chip-edit-domain-groups"
+                                :options inbox-group-chip-options
+                                :selected editing-groups
+                                :locale locale
+                                :on-toggle [:netledger/toggle-editing-group]}]
+          [:ui/row {:key :edit-actions :gap 8 :align :center}
+           [:ui/button {:key :save-grps
+                        :test-id "btn-save-domain-groups"
+                        :label (tr :quick-edit/save)
+                        :design design
+                        :variant :primary
+                        :disabled? blank-edit?
+                        :on-press [:netledger/save-editing-groups]}]
+           [:ui/button {:key :clear-grps
+                        :test-id "btn-clear-editing-groups"
+                        :label (tr :quick-edit/clear)
+                        :design design
+                        :variant :secondary
+                        :disabled? (empty? editing-groups)
+                        :on-press [:netledger/clear-editing-groups]}]]]
+
+         ;; 4. Card B — Ledger Filters & Ruleset Export
+         [:cloview/card
+          {:key :filters
+           :test-id "card-filters-ruleset"
+           :title (tr :filters/title)
+           :subtitle (tr :filters/subtitle)
+           :shadow :none
+           :design design
+           :theme p
+           :gap 8}
+          [:ui/row {:key :search-row :gap 6 :align :center}
+           [:ui/text-input {:key :search
+                            :test-id "input-domain-search"
+                            :grow 1
+                            :value (or search "")
+                            :placeholder (tr :filters/search-placeholder)
+                            :on-change [:netledger/set-search]}]
+           [:ui/button {:key :clear-search
+                        :test-id "btn-clear-search"
+                        :label (tr :filters/clear-search)
+                        :design design
+                        :variant :secondary
+                        :style {:padding [4 8]}
+                        :disabled? (str/blank? (str (or search "")))
+                        :on-press [:netledger/set-search ""]}]]
           [:ui/text {:key :glbl
-                     :text "Latency Grade (A-F):"
+                     :text (tr :filters/grade-label)
                      :style (theme/text-style p :label)}]
           [:cloview/chip-group {:key :gchips
                                 :test-id "chip-grade-filter"
-                                :options grade-filter-options
+                                :options (grade-filter-options-for locale)
                                 :selected selected-grades
+                                :locale locale
                                 :on-toggle [:netledger/toggle-grade-filter]}]
           [:ui/text {:key :grplbl
-                     :text "Domain Governance Group (groups/*.txt):"
+                     :text (tr :filters/group-label)
                      :style (theme/text-style p :label)}]
           [:cloview/chip-group {:key :grpchips
                                 :test-id "chip-group-filter"
-                                :options group-filter-options
+                                :options (group-filter-options-for locale)
                                 :selected selected-groups
+                                :locale locale
                                 :on-toggle [:netledger/toggle-group-filter]}]
-          [:ui/button {:key :exp-btn
-                       :test-id "btn-export-ruleset"
-                       :label "Export Clash / AdGuard Ruleset"
-                       :design design
-                       :variant :secondary
-                       :on-press [:netledger/export-ruleset]}]]
+          [:ui/text {:key :explbl
+                     :text (tr :filters/export-label)
+                     :style (theme/text-style p :label)}]
+          [:ui/row {:key :exp-row :gap 6 :align :center}
+           [:ui/select {:key :exp-sel
+                        :test-id "select-export-group"
+                        :grow 1
+                        :options export-group-options
+                        :value (or (not-empty (str export-group)) "intl-route-needed")
+                        :on-select [:netledger/set-export-group]}]
+           [:ui/button {:key :exp-btn
+                        :test-id "btn-export-ruleset"
+                        :label (tr :filters/export-btn)
+                        :design design
+                        :variant :secondary
+                        :style {:padding [4 10]}
+                        :on-press [:netledger/export-ruleset]}]]]
 
-         ;; 4. Live Governance Notice Callout
+         ;; 5. Live Governance Notice Callout
          (when (map? notice)
            [:cloview/callout
             {:key :notice
              :test-id "governance-notice"
              :tone (:tone notice :neutral)
-             :text (:text notice)
+             :text (resolve-notice-text locale notice)
              :design design
              :theme p}])]]))))
 
 (def ^:private ledger-tab*
   (memo/memo-view
-   (fn [design mode kpis rows search selected-grades selected-groups
-        highlighted-domain grade-plot-slot top-plot-slot]
+   (fn [locale design mode kpis rows search selected-grades selected-groups
+        highlighted-domain editing-domain grade-plot-slot top-plot-slot]
      (let [p (theme/palette design mode)
+           tr (nl-i18n/tr locale)
            filtered (filter-ledger-rows* rows search selected-grades selected-groups)
            plots-db {:cloview/plots {:grade-bars grade-plot-slot
                                      :rtt-top top-plot-slot}}
-           ad-short (case (str (:active_adapter kpis "adapter_c"))
-                      "adapter_a" "Adapter A"
-                      "adapter_b" "Adapter B"
-                      "Adapter C")]
+           ad-short (kpi-adapter-value locale (:active_adapter kpis "adapter_c"))
+           norm-edit (text/ascii-lower (str/trim (str (or editing-domain ""))))]
        [:ui/column {:gap 8 :style {:padding 8 :background (:bg-canvas p)}}
         ;; 5 Equal 20% {:fr 1} KPI Stat Cards
         [:ui/grid {:key :kpis
@@ -1621,37 +2099,37 @@
                    :gap 8}
          [:cloview/stat-card {:key :k1 :grid/row 0 :grid/col 0
                               :test-id "kpi-total-domains"
-                              :label "Tracked Domains"
+                              :label (tr :kpi/total-label)
                               :value (str (long (:total_domains kpis 0)))
-                              :hint (str (count filtered) " matching view")
+                              :hint (tr :kpi/total-hint {:count (count filtered)})
                               :design design :theme p}]
          [:cloview/stat-card {:key :k2 :grid/row 0 :grid/col 1
                               :test-id "kpi-slow-df"
-                              :label "D/F Slow or Blocked"
+                              :label (tr :kpi/slow-label)
                               :value (str (long (:slow_df_domains kpis 0)))
                               :tone (if (pos? (long (:slow_df_domains kpis 0))) :warning :success)
-                              :hint ">= 800ms or timeout"
+                              :hint (tr :kpi/slow-hint)
                               :design design :theme p}]
          [:cloview/stat-card {:key :k3 :grid/row 0 :grid/col 2
                               :test-id "kpi-inbox-roots"
-                              :label "Unclassified Roots"
+                              :label (tr :kpi/inbox-label)
                               :value (str (long (:unclassified_inbox_roots kpis 0)))
                               :tone (if (pos? (long (:unclassified_inbox_roots kpis 0))) :accent :neutral)
-                              :hint "Folded by PSL eTLD+1"
+                              :hint (tr :kpi/inbox-hint)
                               :design design :theme p}]
          [:cloview/stat-card {:key :k4 :grid/row 0 :grid/col 3
                               :test-id "kpi-audit-rejections"
-                              :label "Cloud Audit Rejects"
+                              :label (tr :kpi/audit-label)
                               :value (str (long (:audit_rejections_count kpis 0)))
                               :tone (if (pos? (long (:audit_rejections_count kpis 0))) :warning :neutral)
-                              :hint "Edge hallucinations halted"
+                              :hint (tr :kpi/audit-hint)
                               :design design :theme p}]
          [:cloview/stat-card {:key :k5 :grid/row 0 :grid/col 4
                               :test-id "kpi-active-adapter"
-                              :label "Active Collector"
+                              :label (tr :kpi/adapter-label)
                               :value ad-short
                               :tone :success
-                              :hint "OS proxy untouched"
+                              :hint (tr :kpi/adapter-hint)
                               :design design :theme p}]]
 
         ;; 2 Interactive Tier-1 Latency Charts
@@ -1667,7 +2145,7 @@
                                        :design design
                                        :theme mode
                                        :on-click [:netledger/on-grade-bar-click]
-                                       :empty-text "Rendering A-F grade bar chart..."})]
+                                       :empty-text (tr :plot/grade-empty)})]
          [:cloview/card {:key :c-top
                          :grid/row 0 :grid/col 1
                          :shadow :none
@@ -1679,7 +2157,7 @@
                                        :design design
                                        :theme mode
                                        :on-click [:netledger/on-top-domain-click]
-                                       :empty-text "Rendering slowest domains RTT chart..."})]]
+                                       :empty-text (tr :plot/top-empty)})]]
 
         ;; Scrollable :shadow :none Domain Ledger Cards
         [:ui/scroll {:key :list-scroll
@@ -1691,15 +2169,37 @@
                       :style {:padding [2 4] :background (:bg-canvas p)}}
           (if (empty? filtered)
             [:cloview/card {:key :empty :shadow :none :design design :theme p}
-             [:ui/text {:text "No domains match the active grade / group / search filters."
+             [:ui/text {:text (tr :ledger/empty)
                         :style (theme/text-style p :caption)}]]
             (for [r filtered
                   :let [dom (:domain r)
-                        hi? (= dom highlighted-domain)
-                        grps (:groups r [])]]
+                        root-dom (or (not-empty (str (:root_domain r "")))
+                                     (extract-etld+1 dom))
+                        grps (vec (:groups r []))
+                        editing? (= dom norm-edit)
+                        hi? (or (= dom highlighted-domain) editing?)
+                        sample-cnt (long (:sample_count r 1))
+                        fail-cnt (long (:fail_count r 0))
+                        samples-txt (if (pos? fail-cnt)
+                                      (tr :ledger/samples-fail {:count sample-cnt :fails fail-cnt})
+                                      (tr :ledger/samples {:count sample-cnt}))
+                        row-ctx-menu [{:key :copy
+                                       :label (tr :ctx/copy-domain {:domain dom})
+                                       :on-press [:netledger/copy-domain dom]}
+                                      {:key :pick
+                                       :label (tr :ctx/pick-edit)
+                                       :on-press [:netledger/pick-domain dom grps root-dom]}
+                                      {:key :filter
+                                       :label (tr :ctx/filter-domain)
+                                       :on-press [:netledger/filter-by-domain dom]}
+                                      {:divider? true}
+                                      {:key :reset
+                                       :label (tr :ctx/reset-baseline)
+                                       :on-press [:netledger/reset-domain-baseline dom]}]]]
               [:cloview/card
                {:key dom
                 :test-id (str "ledger-card-" dom)
+                :context-menu row-ctx-menu
                 :shadow :none
                 :padding [8 12]
                 :gap 6
@@ -1708,9 +2208,17 @@
                 :style (when hi?
                          {:border {:width 2 :color (:accent p)}
                           :background (:accent-bg p)})}
-               [:ui/row {:gap 8 :align :center}
+               [:ui/row {:gap 6 :align :center}
+                (when hi?
+                  [:cloview/badge {:key :hi-mark
+                                   :tone :accent
+                                   :design design :theme p
+                                   :text ">"}])
                 [:ui/text {:key :dom
-                           :text (str (when hi? "> ") dom)
+                           :test-id (str "ledger-domain-" dom)
+                           :text (str dom)
+                           :selectable? true
+                           :context-menu row-ctx-menu
                            :style {:font-family "Consolas"
                                    :font-size 13
                                    :font-weight :bold
@@ -1718,31 +2226,45 @@
                 [:cloview/badge {:key :last
                                  :tone (grade->tone (:last_grade r))
                                  :design design :theme p
-                                 :text (str "Last: " (format-rtt-badge (:last_rtt_ms r) (:last_grade r)))}]
+                                 :text (tr :ledger/last-badge
+                                           {:val (format-rtt-badge (:last_rtt_ms r) (:last_grade r))})}]
                 [:cloview/badge {:key :worst
                                  :tone (grade->tone (:worst_grade r))
                                  :design design :theme p
-                                 :text (str "Worst: " (format-rtt-badge (:worst_rtt_ms r) (:worst_grade r)))}]
+                                 :text (tr :ledger/worst-badge
+                                           {:val (format-rtt-badge (:worst_rtt_ms r) (:worst_grade r))})}]
                 [:cloview/badge {:key :route
                                  :tone :neutral
                                  :design design :theme p
                                  :text (str (:last_route r "DIRECT"))}]
                 [:ui/spacer {:key :sp}]
                 [:ui/text {:key :samples
-                           :text (str (:sample_count r 1) " samples"
-                                      (when (pos? (long (:fail_count r 0)))
-                                        (str " (" (:fail_count r) " fail)")))
+                           :text samples-txt
                            :style (theme/text-style p :caption)}]
+                [:ui/button {:key :copy
+                             :test-id (str "btn-copy-domain-" dom)
+                             :label (tr :row/copy)
+                             :design design
+                             :variant :secondary
+                             :style {:padding [3 8]}
+                             :on-press [:netledger/copy-domain dom]}]
+                [:ui/button {:key :pick
+                             :test-id (str "btn-pick-domain-" dom)
+                             :label (tr :row/pick-edit)
+                             :design design
+                             :variant (if editing? :primary :secondary)
+                             :style {:padding [3 8]}
+                             :on-press [:netledger/pick-domain dom grps root-dom]}]
                 [:ui/button {:key :reset
                              :test-id (str "btn-reset-baseline-" dom)
-                             :label "Reset Baseline"
+                             :label (tr :row/reset-baseline)
                              :design design
                              :variant :secondary
                              :style {:padding [3 10]}
                              :on-press [:netledger/reset-domain-baseline dom]}]]
                [:ui/row {:gap 6 :align :center}
                 [:ui/text {:key :gl
-                           :text "Groups:"
+                           :text (tr :ledger/groups)
                            :style (theme/text-style p :caption)}]
                 (if (seq grps)
                   [:ui/wrap {:key :gw :gap 5}
@@ -1755,18 +2277,26 @@
                                       :design design :theme p
                                       :text g}])]
                   [:ui/text {:key :gun
-                             :text "unclassified (-)"
+                             :text (tr :ledger/unclassified)
+                             :style (theme/text-style p :caption)}])
+                (when (and (seq root-dom) (not= root-dom dom))
+                  [:ui/spacer {:key :sp-root}])
+                (when (and (seq root-dom) (not= root-dom dom))
+                  [:ui/text {:key :root-hint
+                             :text (tr :ledger/root-pill {:root root-dom})
                              :style (theme/text-style p :caption)}])]]))]]]))))
 
 (def ^:private inbox-tab*
   (memo/memo-view
-   (fn [design mode inbox inbox-selections]
-     (let [p (theme/palette design mode)]
+   (fn [locale design mode inbox inbox-selections editing-domain]
+     (let [p (theme/palette design mode)
+           tr (nl-i18n/tr locale)
+           norm-edit (text/ascii-lower (str/trim (str (or editing-domain ""))))]
        [:ui/column {:gap 8 :style {:padding 8 :background (:bg-canvas p)}}
         [:cloview/card
          {:key :inbox-toolbar
-          :title (str "Folded eTLD+1 New-Domain Triage Inbox (" (count inbox) " roots)")
-          :subtitle "CDN subdomain storms are collapsed to registrable PSL roots; model suggestions never auto-write disk without human Commit"
+          :title (tr :inbox/title {:count (count inbox)})
+          :subtitle (tr :inbox/subtitle)
           :shadow :none
           :design design
           :theme p
@@ -1774,13 +2304,13 @@
           [:ui/row {:gap 8 :align :center}
            [:ui/button {:key :sug
                         :test-id "btn-suggest-categories"
-                        :label "Suggest Categories"
+                        :label (tr :inbox/suggest-btn)
                         :design design
                         :variant :secondary
                         :on-press [:netledger/suggest-inbox-categories]}]
            [:ui/button {:key :commit
                         :test-id "btn-commit-groups"
-                        :label "Commit Selected Groups"
+                        :label (tr :inbox/commit-btn)
                         :design design
                         :variant :primary
                         :on-press [:netledger/commit-inbox-groups]}]]}]
@@ -1794,24 +2324,39 @@
                       :style {:padding [2 4] :background (:bg-canvas p)}}
           (if (empty? inbox)
             [:cloview/card {:key :empty-inb :shadow :none :design design :theme p}
-             [:ui/text {:text "Inbox clean: all observed root domains are classified in workspace/groups/*.txt."
+             [:ui/text {:text (tr :inbox/empty)
                         :style (theme/text-style p :body)}]]
             (for [it inbox
                   :let [root (:root_domain it)
                         sel (get inbox-selections root #{})
+                        sel-vec (vec (order/sort-strings (seq sel)))
+                        editing? (= root norm-edit)
                         hints (:hints it [])
                         samples (:sample_subdomains it [])
-                        reason (:suggestion_reason it)]]
+                        reason (:suggestion_reason it)
+                        inbox-ctx-menu [{:key :copy
+                                         :label (tr :ctx/copy-root {:domain root})
+                                         :on-press [:netledger/copy-domain root]}
+                                        {:key :pick
+                                         :label (tr :ctx/pick-edit)
+                                         :on-press [:netledger/pick-domain root sel-vec root]}
+                                        {:key :filter
+                                         :label (tr :ctx/filter-root)
+                                         :on-press [:netledger/filter-by-domain root]}]]]
               [:cloview/card
                {:key root
                 :test-id (str "inbox-card-" root)
+                :context-menu inbox-ctx-menu
                 :shadow :none
                 :design design
                 :theme p
                 :gap 8}
                [:ui/row {:gap 8 :align :center}
                 [:ui/text {:key :rdom
+                           :test-id (str "inbox-domain-" root)
                            :text (str root)
+                           :selectable? true
+                           :context-menu inbox-ctx-menu
                            :style {:font-family "Consolas"
                                    :font-size 14
                                    :font-weight :bold
@@ -1819,26 +2364,44 @@
                 [:cloview/badge {:key :subc
                                  :tone :accent
                                  :design design :theme p
-                                 :text (str (:sub_count it 1) " subdomain(s) folded")}]
+                                 :text (tr :inbox/subdomains-folded {:count (:sub_count it 1)})}]
                 [:cloview/badge {:key :wgrade
                                  :tone (grade->tone (:worst_grade it))
                                  :design design :theme p
-                                 :text (str "Worst: " (format-rtt-badge (:worst_rtt_ms it) (:worst_grade it)))}]
+                                 :text (tr :ledger/worst-badge
+                                           {:val (format-rtt-badge (:worst_rtt_ms it) (:worst_grade it))})}]
                 (for [h hints]
                   [:cloview/badge {:key h
                                    :tone :warning
                                    :design design :theme p
-                                   :text h}])]
+                                   :text h}])
+                [:ui/spacer {:key :sp}]
+                [:ui/button {:key :copy
+                             :test-id (str "btn-copy-inbox-" root)
+                             :label (tr :row/copy)
+                             :design design
+                             :variant :secondary
+                             :style {:padding [3 8]}
+                             :on-press [:netledger/copy-domain root]}]
+                [:ui/button {:key :pick
+                             :test-id (str "btn-pick-inbox-" root)
+                             :label (tr :row/pick-edit)
+                             :design design
+                             :variant (if editing? :primary :secondary)
+                             :style {:padding [3 8]}
+                             :on-press [:netledger/pick-domain root sel-vec root]}]]
                (when (seq samples)
                  [:ui/text {:key :samps
-                            :text (str "Sample hosts: " (str/join ", " samples))
+                            :test-id (str "inbox-samples-" root)
+                            :text (tr :inbox/sample-hosts {:hosts (str/join ", " samples)})
+                            :selectable? true
                             :wrap? true
                             :style {:font-family "Consolas"
                                     :font-size 11.5
                                     :color (:text-secondary p)}}])
                (when (seq (str reason))
                  [:ui/text {:key :reason
-                            :text (str "[Suggested] " reason)
+                            :text (tr :inbox/suggested-prefix {:reason reason})
                             :wrap? true
                             :style (assoc (theme/text-style p :caption) :color (:accent p))}])
                [:cloview/chip-group
@@ -1846,16 +2409,22 @@
                  :test-id (str "inbox-chips-" root)
                  :options inbox-group-chip-options
                  :selected sel
+                 :locale locale
                  :on-toggle [:netledger/toggle-inbox-group root]}]]))]]]))))
 
 (def ^:private digest-tab*
   (memo/memo-view
-   (fn [design mode skills-list selected-skill archived-md latest-diff latest-diff-path has-backup?]
+   (fn [locale design mode skills-list selected-skill archived-welcome? archived-md
+        latest-diff latest-diff-path has-backup?]
      (let [p (theme/palette design mode)
+           tr (nl-i18n/tr locale)
            skill-opts (mapv (fn [s]
                               {:value (:name s)
-                               :label (or (:title s) (:name s))})
-                            (if (seq skills-list) skills-list default-skills))]
+                               :label (localized-skill-label locale s)})
+                            (if (seq skills-list) skills-list default-skills))
+           eff-archived-md (if archived-welcome?
+                             (tr :digest/welcome-md)
+                             (or archived-md ""))]
        [:ui/scroll {:direction :vertical
                     :test-id "digest-scroll"
                     :style {:background (:bg-canvas p)}}
@@ -1863,8 +2432,8 @@
          ;; 1. Live Streaming Skill Digest Card (:ui/stream-view {:format :markdown})
          [:cloview/card
           {:key :live-digest
-           :title "Local Skill Health Digest (Live Data-Plane Stream)"
-           :subtitle "Click any [domain:...] chip in the report to jump directly to that domain in Tab 1"
+           :title (tr :digest/live-title)
+           :subtitle (tr :digest/live-subtitle)
            :shadow :none
            :design design
            :theme p
@@ -1877,7 +2446,7 @@
                         :on-select [:netledger/select-skill]}]
            [:ui/button {:key :gen-btn
                         :test-id "btn-generate-digest"
-                        :label "Generate Skill Digest"
+                        :label (tr :digest/generate-btn)
                         :design design
                         :variant :primary
                         :on-press [:netledger/run-skill-digest]}]]
@@ -1896,8 +2465,8 @@
          ;; 2. Archived Markdown Summary Card (:ui/markdown-view)
          [:cloview/card
           {:key :archived-digest
-           :title "Archived Report Snapshot"
-           :subtitle "Latest completed workspace/reports/*.md snapshot"
+           :title (tr :digest/archived-title)
+           :subtitle (tr :digest/archived-subtitle)
            :shadow :none
            :design design
            :theme p
@@ -1905,7 +2474,7 @@
           [:ui/markdown-view
            {:key :md-view
             :test-id "markdown-archived-summary"
-            :markdown (or archived-md "")
+            :markdown eff-archived-md
             :design design
             :theme mode
             :height 155
@@ -1915,15 +2484,15 @@
          ;; 3. Staged or Recently Applied Script Unified Diff (:cloview/diff-preview + Rollback .bak)
          [:cloview/card
           {:key :script-diff
-           :title "Staged / Applied Script Unified Diff"
-           :subtitle "Scrubbed-env dry-run sandbox & atomic .bak backup protection"
+           :title (tr :diff/title)
+           :subtitle (tr :diff/subtitle)
            :shadow :none
            :design design
            :theme p
            :trailing
            [:ui/button {:key :rb-btn
                         :test-id "btn-rollback-patch"
-                        :label "Rollback .bak"
+                        :label (tr :diff/rollback-btn)
                         :design design
                         :variant :secondary
                         :disabled? (not has-backup?)
@@ -1935,21 +2504,24 @@
             :path (or (not-empty latest-diff-path) "scripts/merge_window.go")
             :diff (if (seq (str latest-diff))
                     latest-diff
-                    "--- a/scripts/merge_window.go\n+++ b/scripts/merge_window.go\n@@ -1,1 +1,1 @@\n // No staged or modified script diff yet (run Format Drift scenario to preview HITL lock)")
+                    (tr :diff/empty-placeholder))
             :max-height 180
+            :locale locale
             :design design
             :theme p}]]]]))))
 
 (def ^:private bottom-console*
   (memo/memo-view
-   (fn [design mode drawer-open?]
-     (let [p (theme/palette design mode)]
+   (fn [locale design mode drawer-open?]
+     (let [p (theme/palette design mode)
+           tr (nl-i18n/tr locale)]
        [:cloview/collapsible-drawer
         {:test-id "drawer-live-log"
-         :title "Live Daemon & Batch Pipeline Console"
-         :subtitle "Zero-WebView native :ui/stream-view {:format :log :max-lines 2000}"
+         :title (tr :console/title)
+         :subtitle (tr :console/subtitle)
          :expanded? (boolean drawer-open?)
          :on-toggle [:netledger/toggle-drawer]
+         :locale locale
          :design design
          :theme p}
         [:ui/stream-view
@@ -1967,63 +2539,79 @@
 (defn root
   "Root 4-zone `1380x900` desktop view (`db -> hiccup`) for NetLedger."
   [db]
-  (let [design (:design db :modern)
+  (let [locale (i18n/locale db)
+        tr (nl-i18n/tr locale)
+        design (:design db :modern)
         mode (:theme-mode db :light)
         p (theme/palette design mode)
         inbox-cnt (count (:inbox db []))]
-    [:ui/column {:test-id "netledger-root"
-                 :gap 0
-                 :style {:background (:bg-canvas p)}}
-     (top-header* design
-                  mode
-                  (:backend-status db :idle)
-                  (:collector db)
-                  (:scenario db "normal")
-                  (:auto-schedule? db true)
-                  (:batch-running? db false)
-                  (:model-preset db "builtin-sim"))
-     [:ui/divider {:key :top-div}]
-     [:ui/split-view {:key :main-split
-                      :test-id "netledger-split"
-                      :orientation :horizontal
-                      :ratio (:split-ratio db 0.29)
-                      :on-resize [:netledger/set-split]}
-      (left-rail* design
-                  mode
-                  (:batch-summary db "Ready")
-                  (:task-steps db)
-                  (:selected-step-id db :step-1)
-                  (:pending-patch db)
-                  (:search db "")
-                  (:selected-grades db #{"All"})
-                  (:selected-groups db #{"All"})
-                  (:notice db))
-      [:ui/tabs {:test-id "netledger-tabs"
-                 :selected (:tab db :ledger)
-                 :on-select [:netledger/set-tab]}
-       [:ui/tab {:id :ledger :label "Domain Ledger & A-F Plots"}
-        (ledger-tab* design
-                     mode
-                     (:kpis db)
-                     (:rows db [])
-                     (:search db "")
-                     (:selected-grades db #{"All"})
-                     (:selected-groups db #{"All"})
-                     (:highlighted-domain db)
-                     (plot/plot-state db :grade-bars)
-                     (plot/plot-state db :rtt-top))]
-       [:ui/tab {:id :inbox :label (str "Folded eTLD+1 Inbox (" inbox-cnt ")")}
-        (inbox-tab* design
+    (binding [i18n/*locale* locale]
+      [:ui/column {:test-id "netledger-root"
+                   :gap 0
+                   :style {:background (:bg-canvas p)}}
+       (top-header* locale
+                    design
                     mode
-                    (:inbox db [])
-                    (:inbox-selections db {}))]
-       [:ui/tab {:id :digest :label "Skill Digest & Script Diff"}
-        (digest-tab* design
-                     mode
-                     (:skills db default-skills)
-                     (:selected-skill db "latency-health-diagnosis")
-                     (:archived-digest-md db "")
-                     (:latest-diff db "")
-                     (:latest-diff-path db "scripts/merge_window.go")
-                     (:has-backup? db false))]]]
-     (bottom-console* design mode (:drawer-open? db true))]))
+                    (:backend-status db :idle)
+                    (:collector db)
+                    (:scenario db "normal")
+                    (:auto-schedule? db true)
+                    (:batch-running? db false)
+                    (:model-preset db "builtin-sim"))
+       [:ui/divider {:key :top-div}]
+       [:ui/split-view {:key :main-split
+                        :test-id "netledger-split"
+                        :orientation :horizontal
+                        :ratio (:split-ratio db 0.29)
+                        :on-resize [:netledger/set-split]}
+        (left-rail* locale
+                    design
+                    mode
+                    (:batch-summary-spec db)
+                    (:batch-summary db "")
+                    (:task-steps db)
+                    (:selected-step-id db :step-1)
+                    (:pending-patch db)
+                    (:editing-domain db "")
+                    (:editing-root-domain db "")
+                    (:editing-groups db #{})
+                    (:search db "")
+                    (:selected-grades db #{"All"})
+                    (:selected-groups db #{"All"})
+                    (:export-group db "intl-route-needed")
+                    (:notice db))
+        [:ui/tabs {:test-id "netledger-tabs"
+                   :selected (:tab db :ledger)
+                   :on-select [:netledger/set-tab]}
+         [:ui/tab {:id :ledger :label (tr :tab/ledger)}
+          (ledger-tab* locale
+                       design
+                       mode
+                       (:kpis db)
+                       (:rows db [])
+                       (:search db "")
+                       (:selected-grades db #{"All"})
+                       (:selected-groups db #{"All"})
+                       (:highlighted-domain db)
+                       (:editing-domain db "")
+                       (plot/plot-state db :grade-bars)
+                       (plot/plot-state db :rtt-top))]
+         [:ui/tab {:id :inbox :label (tr :tab/inbox {:count inbox-cnt})}
+          (inbox-tab* locale
+                      design
+                      mode
+                      (:inbox db [])
+                      (:inbox-selections db {})
+                      (:editing-domain db ""))]
+         [:ui/tab {:id :digest :label (tr :tab/digest)}
+          (digest-tab* locale
+                       design
+                       mode
+                       (:skills db default-skills)
+                       (:selected-skill db "latency-health-diagnosis")
+                       (:archived-digest-welcome? db false)
+                       (:archived-digest-md db "")
+                       (:latest-diff db "")
+                       (:latest-diff-path db "scripts/merge_window.go")
+                       (:has-backup? db false))]]]
+       (bottom-console* locale design mode (:drawer-open? db true))])))

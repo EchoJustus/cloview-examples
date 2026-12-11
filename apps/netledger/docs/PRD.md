@@ -216,13 +216,14 @@ NetLedger 前端 ~90% 代码编写于单一跨平台 `shared/src/netledger/core.
 ### 4.2 四区核心 Cloview 组件映射规范
 
 1. **顶栏（`:cloview/header-bar`）**：
-   - 左侧（`:leading`）：当前激活流量侦听适配器徽章（`:cloview/badge`，明确显示 `Adapter A: Mihomo Readonly` / `Adapter B: OS DNS+TCP` / `Adapter C: Local Probe` 及零系统代理篡改状态）；
-   - 中部（`:center`）：下一轮 30 分钟批处理倒计时读数 + **「立即执行一轮（Run Window Now）」** 主按钮 + 批处理运行中的「取消当前轮次（Cancel Run）」按钮；
-   - 右侧（`:trailing`）：端侧模型连通状态徽章（如 `Edge: Qwen2.5-3B Online` 或 `Edge: Offline (Deterministic Mode)`）、云端门禁待命状态，以及 `:fluent` / `:gnome` / `:modern` 亮暗双色主题即时切换器。
+   - 左侧（`:leading`）：当前激活流量侦听适配器徽章（`:cloview/badge`）、`Fake-IP` 防护徽章与端侧模型预设选择器；
+   - 中部（`:center`）：三套回放/在线场景选择器 + **「立即执行窗口（Run Window Now）」** 主按钮 / 「取消执行（Cancel Run）」按钮 + 30 分钟自动巡检开关；
+   - 右侧（`:trailing`）：中性自名三语切换器 `:cloview/locale-switcher`（`English` / `繁體中文` / `简体中文`，同步更新全界面与原生窗口标题，1380px 宽度下零按钮省略号截断），以及 `:fluent` / `:gnome` / `:modern` 与亮暗主题即时切换器。
 2. **左栏（`:ui/split-view` 左侧约 `30%`）**：
    - **`:cloview/task-steps`**：折叠式四步批处理追踪器，严格遵循非纯颜色状态标识（`[DONE]` `:done`、`[RUN]` `:in-progress`、`[WAIT-HITL]` `:awaiting-approval`、`[REJECTED]` `:failed`、`[SKIP]` `:skipped`），点击任意步骤即可将右侧 Tab 3 切换至该步对应的审计报告或流输出；
    - **`:cloview/approval-banner`**：**严禁使用 `:ui/modal` 弹窗！** 因为右侧 Tab 3 挂载了基于原生 `WebView2` / JavaFX `WebView` 的 `:ui/markdown-view`，在 Windows WPF 下 Win32 `CoreWebView2` 子窗口具有独立 HWND 空域（Airspace），会遮挡同窗口内的 WPF 矢量模态遮罩层。采用左栏/主区顶部内联 `:cloview/approval-banner` 可 100% 规避 HWND 遮挡，并允许用户一边自由上下滚动审阅右侧脚本 Diff，一边点击「批准修订」或「驳回丢弃」；
-   - **多维筛选面板（`:cloview/chip-group` + `:ui/text-input`）**：支持按最近评级、历史最慢评级、所属 `groups/*.txt` 分组以及域名子串即时过滤（配合 `memo/memo-last` 派生缓存）。
+   - **选定域名快速编辑卡（Selected Domain Quick-Edit）**：零手动输入体验——点击右侧 Tab 1 / Tab 2 任意域名行的「选入编辑（Edit）」按钮、右键上下文菜单、慢域名 RTT 柱条或 Tab 3 `[domain:...]` 引用标签，即可一键带入目标域名与现有分组（子域名还支持一键切换为 `eTLD+1` 根域名），通过 7 组标签开关与 `replace: true` 原子增删/清空 `workspace/groups/*.txt`（含解除父级根域名继承的分组）；
+   - **多维筛选与规则导出面板（`:cloview/chip-group` + `:ui/text-input` + `:ui/select`）**：支持按最近评级、历史最慢评级、所属 `groups/*.txt` 分组以及域名子串即时过滤（附一键清除按钮与显式导出目标分组选择器，配合 `memo/memo-last` 派生缓存）。
 3. **右主工作台（`:ui/split-view` 右侧约 `70%`，三个常驻 `memo-view` 标签页）**：
    - **Tab 1 `Domain Ledger`（全量域名册与时延可视化）**：顶部 4 张 `:cloview/stat-card` KPI 卡片；中部挂载 `cloview.bridge.plot/interactive-plot-view`（`:ui/interactive-plot`），左半幅绘制 `A/B/C/D/F` 域名数量分布柱状图（点击任一柱直接按该评级筛选），右半幅绘制近期各 30 分钟窗口的 P50/P95 时延轨迹（水平框选时间段即可查看该时段劣化域名）；下部为高性能 `:cloview/card {:shadow :none}` 域名台账列表（显式关闭 WPF 阴影渲染以保障千级条目 60-120 fps 顺滑滚动）。
    - **Tab 2 `Unclassified Inbox`（新域名折叠待办池）**：展示 `inbox-unclassified.tsv` 中按 `eTLD+1` 折叠后的待归组根域名卡片（含子域名折叠数、代表样本、最慢时延评级、`[candidate:intl-route]` 自动提示徽章），每行提供分组快捷开关（`intl` / `work` / `research` / `game` / `ent` / `ads-fraud` / `adult`），顶部提供「提交已选归组（原子写入 `groups/*.txt`）」与「请求大模型批量分类建议（预填待审）」按钮。

@@ -585,6 +585,7 @@ func (s *Server) buildFullSnapshot(search string, lastGrades, worstGrades, group
 	slowDF := 0
 	gradeCounts := map[string]int{"A": 0, "B": 0, "C": 0, "D": 0, "F": 0}
 	for i := range records {
+		records[i].RootDomain = ledger.ExtractETLDPlusOne(records[i].Domain)
 		records[i].Groups = gm.GroupsForDomain(records[i].Domain, records[i].Groups)
 		g := records[i].LastGrade
 		gradeCounts[g]++
@@ -1100,10 +1101,14 @@ func (s *Server) handleBatchRunNow(ctx context.Context, msg wireMessage) {
 		s.sendError(msg.ID, ErrBatchRunning, "ERR_BATCH_ALREADY_RUNNING: a batch run is already active", nil)
 		return
 	}
-	defer func() {
-		s.activeRunID.Store("")
-		s.batchActive.Store(false)
-	}()
+	var releaseOnce sync.Once
+	releaseBatch := func() {
+		releaseOnce.Do(func() {
+			s.activeRunID.Store("")
+			s.batchActive.Store(false)
+		})
+	}
+	defer releaseBatch()
 
 	var p struct {
 		WindowID      string `json:"window_id"`
@@ -1302,6 +1307,7 @@ func (s *Server) handleBatchRunNow(ctx context.Context, msg wireMessage) {
 				progress(2, "step-2-cloud-gate", "awaiting-approval", "2. Cloud Pre-Flight Gate & Patch",
 					fmt.Sprintf("Awaiting HITL sign-off (%s)", gateID), manifest)
 
+				releaseBatch()
 				s.sendResult(msg.ID, map[string]any{
 					"run_id":              runID,
 					"window_id":           winID,
@@ -1405,6 +1411,7 @@ func (s *Server) handleBatchRunNow(ctx context.Context, msg wireMessage) {
 		fmt.Sprintf("%s [INFO] Batch %s completed in %d ms (cloud_called=%v, verdict=%s)\n",
 			time.Now().Format("15:04:05"), runID, time.Since(t0).Milliseconds(), cloudCalled, cloudVerdict), true)
 
+	releaseBatch()
 	s.sendResult(msg.ID, map[string]any{
 		"run_id":              runID,
 		"window_id":           winID,

@@ -1,3 +1,4 @@
+;; SPDX-License-Identifier: MIT
 (ns netledger.javafx.main
   "NetLedger Edge-Cloud Network Flow & Plain-Text Domain Ledger Watchdog on JavaFX,
   communicating with the zero-CGO Go `netledgerd` Mode B daemon over `cloview-bridge/1`
@@ -6,9 +7,11 @@
   Run from the repo root:
     bb run:netledger:javafx"
   (:require [cloview.bridge :as bridge]
+            [cloview.core.i18n :as i18n]
             [cloview.core.store :as st]
             [cloview.javafx.app :as jvm]
-            [netledger.core :as core]))
+            [netledger.core :as core]
+            [netledger.i18n :as nl-i18n]))
 
 (set! *warn-on-reflection* true)
 
@@ -35,7 +38,8 @@
         data-dir (str (System/getProperty "user.home") "/.cloview-netledger")
         result (jvm/start! (merge {:store core/store
                                    :view core/root
-                                   :title "NetLedger Edge-Cloud Domain Ledger Watchdog - JavaFX"
+                                   :title (nl-i18n/window-title :en "JavaFX")
+                                   :title-fn (fn [db] (nl-i18n/window-title (i18n/locale db) "JavaFX"))
                                    :width 1380
                                    :height 900
                                    :design :modern

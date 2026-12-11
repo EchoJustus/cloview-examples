@@ -1,35 +1,35 @@
+;; SPDX-License-Identifier: MIT
 (ns netledger.core-test
   "NetLedger shared .cljc automated test suite across Clojure/JVM and ClojureCLR:
     1. Test 1 — Grading Oracle, Canonical View Tree Validity & Airspace-Safe HITL Check:
-       exact A-F latency boundaries, `t/problems == []` across all tabs & HITL states,
-       and strict proof that `:ui/modal` appears 0 times even during `:awaiting-approval`.
+       exact A-F latency boundaries, `t/problems == []` across all tabs, locales & HITL
+       states, and strict proof that `:ui/modal` appears 0 times even during `:awaiting-approval`.
     2. Test 2 — Loopback State Machine & Data-Plane `cloview.core.stream` Continuity:
        `$/stream` chunks on `\"log\"` and `\"markdown\"` bypass `app-db` token concatenation,
        `snapshot(N) + subscribe(> N)` preserves exact byte-for-byte continuity across tab
-       switches, and `[domain:...]` citation click jumps to Tab 1 & highlights the domain.
-    3. Test 3 — Live Go `netledgerd` Subprocess Integration Across All 3 Scenarios:
+       switches, and `[domain:...]` citation click jumps to Tab 1, highlights the domain,
+       and auto-populates the Left-Rail Quick-Edit panel.
+    3. Test 3 — Live Go `netledgerd` Subprocess Integration Across All 3 Scenarios & Quick-Edit:
        spawns the real compiled `apps/netledger/backend/out/netledgerd[.exe]` binary over
-       `cloview-bridge/1` JSON-RPC 2.0 stdio in an isolated temp workspace, proving:
-         - Scenario 1 (`normal`): <600-tok Edge audit, 0 Cloud calls, folded eTLD+1 roots,
-           monotonic `worst_rtt_ms` + explicit `ledger/reset-worst-baseline`, non-binding
-           `inbox/suggest-categories` (0 disk writes prior to commit), `ledger/classify`,
-           Clash/AdGuard `groups/export-ruleset`, and valid 8-byte PNGs + coordmaps;
-         - Scenario 2 (`edge_hallucination`): Punycode false alarm circuit-broken by Cloud
-           `REJECT_EDGE_HALLUCINATION` and logged to `workspace/logs/audit-rejections.jsonl`;
-         - Scenario 3 (`format_drift_patch`): 8-col v2 drift staged in `scripts/staging/`
-           with 0 bytes changed in `workspace/scripts/merge_window.go` prior to `patch/approve`,
-           `.bak` snapshot + replay on `patch/approve`, and exact byte restoration on
-           `patch/rollback`."
+       `cloview-bridge/1` JSON-RPC 2.0 stdio in an isolated temp workspace, proving all 3
+       scenarios plus `replace: true` Quick-Edit inherited group removal & clear.
+    4. Test 4 — Zero-Typing Domain Copy/Quick-Edit UX & Trilingual (`:en` / `:zh-Hant` / `:zh-Hans`)
+       Localization: verifies 1-click pick, root-domain switch, group toggle + `:replace true`
+       save, clipboard copy, domain filter/clear, selectable text + context menus, and complete
+       localization across Header, Left Rail, Tabs 1/2/3, and built-in Cloview composites."
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [cloview.bridge :as bridge]
             [cloview.bridge.loopback :as loopback]
             [cloview.bridge.plot :as plot]
             [cloview.bridge.process :as process]
+            [cloview.core.i18n :as i18n]
             [cloview.core.store :as st]
             [cloview.core.stream :as stream]
             [cloview.core.tree :as t]
-            [netledger.core :as core]))
+            [cloview.fx.clipboard :as clipboard]
+            [netledger.core :as core]
+            [netledger.i18n :as nl-i18n]))
 
 ;; ---------------------------------------------------------------------------
 ;; Cross-host file & process helpers (JVM + ClojureCLR)
@@ -110,12 +110,27 @@
                      :cljr (System.Threading.Thread/Sleep (int step)))
                   (recur (inc i)))))))
 
+(defn- collect-visible-strings
+  "Collect every visible text, label, placeholder, and context-menu label across a
+  normalized canonical view tree."
+  [norm-root]
+  (into []
+        (mapcat (fn [{:keys [props]}]
+                  (concat
+                   (keep (fn [k]
+                           (let [v (get props k)]
+                             (when (and (string? v) (seq v)) v)))
+                         [:text :label :placeholder :empty-text])
+                   (keep :label (:options props))
+                   (keep :label (:context-menu props)))))
+        (t/node-seq norm-root)))
+
 ;; ---------------------------------------------------------------------------
 ;; Test 1 — Grading Oracle, Canonical Tree Validity & Airspace-Safe HITL Banner
 
 (deftest test-1-grading-oracle-and-airspace-safe-view-trees
   (core/register!)
-  (testing "A-F RTT grading boundaries"
+  (testing "A-F RTT grading boundaries and eTLD+1 extraction"
     (is (= "A" (core/grade-rtt 0 "ok")))
     (is (= "A" (core/grade-rtt 79 "ok")))
     (is (= "B" (core/grade-rtt 80 "ok")))
@@ -126,13 +141,23 @@
     (is (= "D" (core/grade-rtt 2500 "ok")))
     (is (= "F" (core/grade-rtt 2501 "ok")))
     (is (= "F" (core/grade-rtt -1 "timeout")))
-    (is (= "F" (core/grade-rtt 15 "reset"))))
+    (is (= "F" (core/grade-rtt 15 "reset")))
+    (is (= "acm.org" (core/extract-etld+1 "dl.acm.org")))
+    (is (= "ox.ac.uk" (core/extract-etld+1 "a.ox.ac.uk")))
+    (is (= "tsinghua.edu.cn" (core/extract-etld+1 "portal.tsinghua.edu.cn"))))
 
-  (testing "All 3 tabs and HITL approval banner normalize with 0 tree problems and 0 :ui/modal nodes"
-    (doseq [tab-id [:ledger :inbox :digest]
+  (testing "All 3 tabs, all 3 locales, and HITL approval banner normalize with 0 tree problems and 0 :ui/modal nodes"
+    (doseq [loc [:en :zh-Hant :zh-Hans]
+            tab-id [:ledger :inbox :digest]
             with-patch? [false true]
             mode [:light :dark]]
-      (let [db (cond-> (assoc core/initial-db :tab tab-id :theme-mode mode)
+      (let [db (cond-> (assoc core/initial-db
+                              :cloview/locale loc
+                              :tab tab-id
+                              :theme-mode mode
+                              :editing-domain "dl.acm.org"
+                              :editing-root-domain "acm.org"
+                              :editing-groups #{"cat-research" "intl-route-needed"})
                  with-patch?
                  (assoc :pending-patch {:gate_id "patch-0001"
                                         :target_script "scripts/merge_window.go"
@@ -143,7 +168,7 @@
             norm (t/normalize (core/root db))
             probs (t/problems norm)
             modals (filter #(= :ui/modal (:tag %)) (t/node-seq norm))]
-        (is (= [] probs) (str "0 tree problems for tab=" tab-id " patch=" with-patch?))
+        (is (= [] probs) (str "0 tree problems for loc=" loc " tab=" tab-id " patch=" with-patch?))
         (is (= 0 (count modals)) "strictly 0 :ui/modal nodes for WebView2 airspace safety")
         (when with-patch?
           (is (some? (t/find-by-test-id norm "banner-hitl-patch"))
@@ -157,7 +182,7 @@
   (stream/reset-stream! core/live-log-stream-id)
   (stream/reset-stream! core/digest-stream-id)
 
-  (testing " Atomic snapshot(N) + subscribe(> N) stream continuity across simulated tab switch"
+  (testing "Atomic snapshot(N) + subscribe(> N) stream continuity across simulated tab switch"
     (let [reg (stream/create-registry)
           sid :test/tab-switch-md
           _ (stream/open! reg sid {:reset? true})
@@ -199,11 +224,14 @@
         (is (str/includes? (:text (stream/snapshot core/digest-stream-id)) "[domain:dl.acm.org]"))
         (is (str/includes? (:text (stream/snapshot core/live-log-stream-id)) "Merged window"))
 
-        ;; Citation click jumps to Tab 1 and highlights dl.acm.org
+        ;; Citation click jumps to Tab 1, highlights dl.acm.org, AND populates Left-Rail Quick-Edit
         (st/dispatch! store [:netledger/set-tab :digest])
         (st/dispatch! store [:netledger/on-citation-click {:kind :domain :id "dl.acm.org"}])
         (is (= :ledger (:tab (st/db store))))
         (is (= "dl.acm.org" (:highlighted-domain (st/db store))))
+        (is (= "dl.acm.org" (:editing-domain (st/db store))))
+        (is (= "acm.org" (:editing-root-domain (st/db store))))
+        (is (= #{"cat-research" "intl-route-needed"} (:editing-groups (st/db store))))
 
         ;; Scenario 2: Edge hallucination -> Cloud audit circuit-break
         (st/dispatch! store [:netledger/set-scenario "edge_hallucination"])
@@ -266,10 +294,12 @@
 
           (let [db0 (st/db store)
                 g-im (:image (plot/plot-state db0 :grade-bars))
-                t-im (:image (plot/plot-state db0 :rtt-top))]
+                t-im (:image (plot/plot-state db0 :rtt-top))
+                acm-row (some #(when (= "dl.acm.org" (:domain %)) %) (:rows db0))]
             (is (png-header-valid? (:path g-im)) "grade_bars valid 8-byte PNG")
             (is (png-header-valid? (:path t-im)) "rtt_top_domains valid 8-byte PNG")
-            (is (= 5 (count (get-in g-im [:coordmap :panels 0 :items])))))
+            (is (= 5 (count (get-in g-im [:coordmap :panels 0 :items]))))
+            (is (= "acm.org" (:root_domain acm-row)) "Go snapshot exposes computed eTLD+1 root_domain"))
 
           ;; 2. Scenario 1 ("normal"): <600-tok Edge audit, 0 Cloud calls, folded eTLD+1 roots, streamed digest
           (st/dispatch! store [:netledger/run-window-now])
@@ -298,6 +328,18 @@
                         10000))
                 "Reset Worst Baseline updated dl.acm.org worst_rtt_ms to 1790"))
 
+          ;; Verify Quick-Edit replace:true removes inherited cat-research from dl.acm.org on live Go netledgerd!
+          (st/dispatch! store [:netledger/pick-domain "dl.acm.org"])
+          (is (= #{"cat-research" "intl-route-needed"} (:editing-groups (st/db store))))
+          (st/dispatch! store [:netledger/toggle-editing-group "cat-research" false])
+          (st/dispatch! store [:netledger/save-editing-groups])
+          (is (true? (wait-until
+                      #(= ["intl-route-needed"]
+                          (:groups (some (fn [r] (when (= "dl.acm.org" (:domain r)) r))
+                                         (:rows (st/db store)))))
+                      10000))
+              "Quick-Edit save-editing-groups with replace:true removed inherited cat-research via Go netledgerd")
+
           ;; Verify non-binding inbox/suggest-categories (0 disk changes to groups/intl-route-needed.txt)
           ;; followed by Commit Selected Groups + Export Ruleset!
           (let [intl-file (str ws-dir "/groups/intl-route-needed.txt")
@@ -313,6 +355,7 @@
             (is (str/includes? (read-utf8 intl-file) "ox.ac.uk")
                 "ox.ac.uk written to groups/intl-route-needed.txt after Commit")
 
+            (st/dispatch! store [:netledger/set-export-group "intl-route-needed"])
             (st/dispatch! store [:netledger/export-ruleset])
             (is (true? (wait-until #(file-exists? (str ws-dir "/exports/intl-route-needed-clash.yaml")) 10000)))
             (is (str/includes? (read-utf8 (str ws-dir "/exports/intl-route-needed-clash.yaml")) "+.ox.ac.uk"))
@@ -360,3 +403,149 @@
           (finally
             (bridge/shutdown-all! 3000)
             (wait-until #(contains? #{nil :idle :stopped} (bridge/status :netledger)) 5000)))))))
+
+;; ---------------------------------------------------------------------------
+;; Test 4 — Zero-Typing Domain Copy/Quick-Edit UX & Trilingual Localization
+
+(deftest test-4-zero-typing-domain-ux-and-trilingual-i18n
+  (core/register!)
+  (clipboard/reset-memory-clipboard!)
+  (let [rpc-calls (atom [])
+        store (st/create-store {:db core/initial-db})
+        manifests [{:manifest_version 1
+                    :id "netledger"
+                    :name "Loopback UX & i18n"
+                    :protocol "cloview-bridge/1"
+                    :command {:default ["unused"]}
+                    :start "on-launch"}]]
+    (try
+      (bridge/install! {:manifests manifests
+                        :transport-fn (loopback/transport-fn
+                                       (core/make-loopback-contract
+                                        {:on-call (fn [m p] (swap! rpc-calls conj [m p]))})
+                                       {:name "netledger-ux-i18n"})
+                        :dispatch! (fn [ev] (st/dispatch! store ev))
+                        :on-status [:netledger/backend-status]})
+      (st/dispatch! store [:netledger/init {}])
+
+      (testing "1-click Pick/Edit, Use Root, Toggle Groups, and Save with :replace true"
+        (st/dispatch! store [:netledger/pick-domain "dl.acm.org"])
+        (let [db (st/db store)]
+          (is (= "dl.acm.org" (:editing-domain db)))
+          (is (= "acm.org" (:editing-root-domain db)))
+          (is (= #{"cat-research" "intl-route-needed"} (:editing-groups db)))
+          (is (= "intl-route-needed" (:export-group db))))
+
+        ;; Top slow domain bar click also populates Quick-Edit
+        (st/dispatch! store [:netledger/on-top-domain-click {:item {:label "api.github.com"}}])
+        (is (= "api.github.com" (:editing-domain (st/db store))))
+        (is (= "github.com" (:editing-root-domain (st/db store))))
+        (is (= #{"cat-research" "cat-work"} (:editing-groups (st/db store))))
+
+        ;; Switch back to dl.acm.org, remove cat-research, add cat-work, and save
+        (st/dispatch! store [:netledger/pick-domain "dl.acm.org"])
+        (st/dispatch! store [:netledger/toggle-editing-group "cat-research" false])
+        (st/dispatch! store [:netledger/toggle-editing-group "cat-work" true])
+        (is (= #{"cat-work" "intl-route-needed"} (:editing-groups (st/db store))))
+        (is (= "cat-work" (:export-group (st/db store))))
+
+        (reset! rpc-calls [])
+        (st/dispatch! store [:netledger/save-editing-groups])
+        (let [classify-call (some #(when (= "ledger/classify" (first %)) (second %)) @rpc-calls)
+              updated-row (some #(when (= "dl.acm.org" (:domain %)) %) (:rows (st/db store)))]
+          (is (= {:domain "dl.acm.org"
+                  :groups ["cat-work" "intl-route-needed"]
+                  :replace true}
+                 classify-call))
+          (is (= ["cat-work" "intl-route-needed"] (:groups updated-row))))
+
+        ;; Use Root Domain helper switches target from dl.acm.org -> acm.org
+        (st/dispatch! store [:netledger/use-editing-root-domain])
+        (is (= "acm.org" (:editing-domain (st/db store))))
+
+        ;; Clear groups -> Save unclassifies cleanly
+        (st/dispatch! store [:netledger/pick-domain "dl.acm.org"])
+        (st/dispatch! store [:netledger/clear-editing-groups])
+        (is (= #{} (:editing-groups (st/db store))))
+        (st/dispatch! store [:netledger/save-editing-groups])
+        (is (= [] (:groups (some #(when (= "dl.acm.org" (:domain %)) %) (:rows (st/db store)))))))
+
+      (testing "1-click Copy Domain to clipboard & Filter / Clear Search"
+        (st/dispatch! store [:netledger/copy-domain "dl.acm.org"])
+        (is (= "dl.acm.org" (clipboard/last-copied-text)))
+        (is (str/includes? (get-in (st/db store) [:notice :text]) "dl.acm.org"))
+
+        (st/dispatch! store [:netledger/filter-by-domain "dl.acm.org"])
+        (is (= "dl.acm.org" (:search (st/db store))))
+        (st/dispatch! store [:netledger/set-search ""])
+        (is (= "" (:search (st/db store)))))
+
+      (testing "Selectable domain text & desktop right-click context menus in Tab 1 and Tab 2"
+        (let [norm-t1 (t/normalize (core/root (assoc (st/db store) :tab :ledger)))
+              dom-node (t/find-by-test-id norm-t1 "ledger-domain-dl.acm.org")
+              card-node (t/find-by-test-id norm-t1 "ledger-card-dl.acm.org")
+              norm-t2 (t/normalize (core/root (assoc (st/db store) :tab :inbox)))
+              inb-dom (t/find-by-test-id norm-t2 "inbox-domain-ox.ac.uk")
+              inb-samp (t/find-by-test-id norm-t2 "inbox-samples-ox.ac.uk")
+              inb-card (t/find-by-test-id norm-t2 "inbox-card-ox.ac.uk")]
+          (is (true? (get-in dom-node [:props :selectable?])))
+          (is (= 5 (count (get-in dom-node [:props :context-menu]))))
+          (is (= 5 (count (get-in card-node [:props :context-menu]))))
+          (is (true? (get-in inb-dom [:props :selectable?])))
+          (is (true? (get-in inb-samp [:props :selectable?])))
+          (is (= 3 (count (get-in inb-dom [:props :context-menu]))))
+          (is (= 3 (count (get-in inb-card [:props :context-menu]))))))
+
+      (testing "Trilingual switching (:en -> :zh-Hant -> :zh-Hans) across all tabs, composites, and neutral labels"
+        ;; Locale switcher strictly uses neutral self-named script labels with 0 region suffixes
+        (is (= [{:id :en :label "English"}
+                {:id :zh-Hant :label "繁體中文"}
+                {:id :zh-Hans :label "简体中文"}]
+               i18n/default-locale-options))
+
+        ;; Switch to :zh-Hant via :netledger/set-locale
+        (st/dispatch! store [:netledger/set-locale :zh-Hant])
+        (is (= :zh-Hant (:cloview/locale (st/db store))))
+        (is (= (nl-i18n/window-title :zh-Hant) (:cloview/title (st/db store))))
+        (doseq [tab-id [:ledger :inbox :digest]]
+          (let [norm (t/normalize (core/root (assoc (st/db store) :tab tab-id)))
+                all-strs (collect-visible-strings norm)
+                joined (str/join "\n" all-strs)]
+            (is (not (re-find #"\[[a-z-]+/[a-z0-9-]+\]" joined))
+                (str "0 missing-key placeholders in :zh-Hant on tab " tab-id))
+            (is (not (str/includes? joined "(香港)")))
+            (is (not (str/includes? joined "(中国)")))
+            (when (= tab-id :ledger)
+              (is (str/includes? joined "已完成 0/4 步") "built-in task-steps localized in :zh-Hant")
+              (is (str/includes? joined "[-] 收起") "built-in collapsible-drawer localized in :zh-Hant")
+              (is (str/includes? joined "選定域名快速編輯"))
+              (is (str/includes? joined "儲存分組"))
+              (is (str/includes? joined "域名台賬"))
+              (is (str/includes? joined "複製域名至剪貼簿")))))
+
+        ;; Switch to :zh-Hans via :cloview/set-locale (verifying i18n/register! on-change hook)
+        (st/dispatch! store [:cloview/set-locale :zh-Hans])
+        (is (= :zh-Hans (:cloview/locale (st/db store))))
+        (is (= (nl-i18n/window-title :zh-Hans) (:cloview/title (st/db store))))
+        (doseq [tab-id [:ledger :inbox :digest]]
+          (let [norm (t/normalize (core/root (assoc (st/db store) :tab tab-id)))
+                all-strs (collect-visible-strings norm)
+                joined (str/join "\n" all-strs)]
+            (is (not (re-find #"\[[a-z-]+/[a-z0-9-]+\]" joined))
+                (str "0 missing-key placeholders in :zh-Hans on tab " tab-id))
+            (is (not (str/includes? joined "(香港)")))
+            (is (not (str/includes? joined "(中国)")))
+            (when (= tab-id :ledger)
+              (is (str/includes? joined "已完成 0/4 步") "built-in task-steps localized in :zh-Hans")
+              (is (str/includes? joined "[-] 收起") "built-in collapsible-drawer localized in :zh-Hans")
+              (is (str/includes? joined "选定域名快速编辑"))
+              (is (str/includes? joined "保存分组"))
+              (is (str/includes? joined "域名台账"))
+              (is (str/includes? joined "复制域名至剪贴板")))))
+
+        ;; Restore :en
+        (st/dispatch! store [:netledger/set-locale :en])
+        (is (= :en (:cloview/locale (st/db store))))
+        (is (= (nl-i18n/window-title :en) (:cloview/title (st/db store)))))
+      (finally
+        (bridge/shutdown-all! 0)))))

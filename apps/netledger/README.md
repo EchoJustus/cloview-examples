@@ -58,6 +58,18 @@ plain-text files before introducing PDF parsing, SQLite FTS5, and vector RRF ret
      `risk-fraud-ads.txt`, `risk-adult.txt`, `cat-work.txt`, `cat-research.txt`,
      `cat-entertainment.txt`, `cat-game.txt`) directly consumable by Clash `domain-set` and
      AdGuard rules, plus `workspace/skills/*.md` periodic health digests.
+4. **Zero-Typing Domain Copy / Quick-Edit UX & Trilingual (`English` / `繁體中文` / `简体中文`) Localization**:
+   - **Zero-Typing Domain Governance**: every domain in Tab 1 (`Domain Ledger`) and Tab 2
+     (`Folded eTLD+1 Inbox`) renders as selectable text (`:selectable? true`) with localized
+     desktop right-click `:context-menu` actions and single-click inline `[Copy]` + `[Edit]`
+     buttons. Clicking `[Edit]` (or a bar in `Slowest Domains RTT`, or a `[domain:...]` chip
+     in Tab 3) immediately populates the Left-Rail **Selected Domain Quick-Edit** panel
+     (including one-click `eTLD+1` root switching and `replace: true` group replacement
+     across exact and inherited parent-suffix entries in `workspace/groups/*.txt`).
+   - **Live Trilingual Switching**: powered by `cloview.core.i18n` and `:cloview/locale-switcher`
+     (`English` / `繁體中文` / `简体中文`), dynamically updating all 4 workbench zones,
+     context menus, composite controls, and the native JavaFX / WPF window title at `1380px`
+     with zero button ellipsis truncation.
 
 ---
 
@@ -136,9 +148,9 @@ apps/netledger/
 |       |-- go.mod                               0 external require dependencies
 |       |-- cmd/netledgerd/main.go
 |       `-- internal/{collector,ledger,llm,staging,plot,skills,rpc}/
-|-- shared/                                      Shared .cljc state, Data-Plane stream fx, 4-zone views & parity tests
+|-- shared/                                      Shared .cljc state, i18n catalog, stream fx, 4-zone views & parity tests
 |   |-- deps.edn
-|   |-- src/netledger/core.cljc
+|   |-- src/netledger/{core,i18n}.cljc
 |   `-- test/netledger/core_test.cljc
 |-- javafx/                                      Thin Clojure/JVM JavaFX entry point & headless off-screen smoke
 |   |-- deps.edn

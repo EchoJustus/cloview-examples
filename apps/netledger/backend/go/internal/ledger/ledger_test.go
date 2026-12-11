@@ -323,3 +323,52 @@ func TestTST014_015_PSLFoldingStormAndRulesetExport(t *testing.T) {
 		t.Fatalf("AdGuard export invalid: %s (%v)", string(adgBytes), err)
 	}
 }
+
+// TestApplyAssignmentsReplaceInheritedSuffixAndClear verifies Replace=true removes inherited
+// parent-suffix group memberships and supports clearing all groups to [].
+func TestApplyAssignmentsReplaceInheritedSuffixAndClear(t *testing.T) {
+	ws := t.TempDir()
+	gm, err := LoadGroupManager(filepath.Join(ws, "groups"))
+	if err != nil {
+		t.Fatalf("LoadGroupManager: %v", err)
+	}
+	if _, err := gm.ApplyAssignments([]GroupAssignment{
+		{Domain: "acm.org", Groups: []string{"cat-research", "intl-route-needed"}},
+	}); err != nil {
+		t.Fatalf("initial ApplyAssignments: %v", err)
+	}
+	initialGrps := gm.GroupsForDomain("dl.acm.org", nil)
+	if strings.Join(initialGrps, ",") != "cat-research,intl-route-needed" {
+		t.Fatalf("expected inherited groups on dl.acm.org, got %v", initialGrps)
+	}
+
+	// Uncheck cat-research and add cat-work on subdomain dl.acm.org with Replace=true
+	if _, err := gm.ApplyAssignments([]GroupAssignment{
+		{Domain: "dl.acm.org", Groups: []string{"cat-work", "intl-route-needed"}, Replace: true},
+	}); err != nil {
+		t.Fatalf("replace ApplyAssignments: %v", err)
+	}
+	afterReplace := gm.GroupsForDomain("dl.acm.org", nil)
+	if strings.Join(afterReplace, ",") != "cat-work,intl-route-needed" {
+		t.Fatalf("expected [cat-work intl-route-needed] after Replace=true, got %v", afterReplace)
+	}
+
+	// Reload from disk to confirm atomic groups/*.txt persistence
+	reloaded, err := LoadGroupManager(filepath.Join(ws, "groups"))
+	if err != nil {
+		t.Fatalf("reload LoadGroupManager: %v", err)
+	}
+	if got := strings.Join(reloaded.GroupsForDomain("dl.acm.org", nil), ","); got != "cat-work,intl-route-needed" {
+		t.Fatalf("reloaded groups mismatch: %s", got)
+	}
+
+	// Clear all groups to [] with Replace=true
+	if _, err := reloaded.ApplyAssignments([]GroupAssignment{
+		{Domain: "dl.acm.org", Groups: []string{}, Replace: true},
+	}); err != nil {
+		t.Fatalf("clear ApplyAssignments: %v", err)
+	}
+	if got := reloaded.GroupsForDomain("dl.acm.org", nil); len(got) != 0 {
+		t.Fatalf("expected [] after clearing all groups with Replace=true, got %v", got)
+	}
+}

@@ -81,6 +81,7 @@
 
   smoke:netledger:javafx
   {:doc "Off-screen JavaFX smoke of NetLedger -> verify/out/netledger-jvm-smoke.json"
+   :depends [netledger:backend:build]
    :task (clojure "-M:smoke-netledger-javafx" "verify/out/netledger-jvm-smoke.json")}
 
   run:netledger:javafx
@@ -166,7 +167,7 @@
 
   smoke:netledger:wpf
   {:doc "Off-screen WPF smoke of NetLedger -> verify/out/netledger-clr-wpf-smoke.json"
-   :depends [wpf:build]
+   :depends [netledger:backend:build wpf:build]
    :task (x/wpf-run! "--ns" "netledger.wpf.main" "--headless-smoke" "--out" "verify/out/netledger-clr-wpf-smoke.json")}
 
   run:netledger:wpf
